@@ -2,6 +2,7 @@
 // and what to do when the tab is in the background (title, favicon dot, vibration, optional tick).
 import { useEffect, useRef, useState } from 'react'
 import { usePrefs } from '../store/prefs'
+import { serverNow } from './clock'
 
 export type Urgency = 'calm' | 'soon' | 'now'
 
@@ -14,7 +15,7 @@ export function useUrgency(active: boolean, deadline: number | null, totalSecond
       return
     }
     const tick = () => {
-      const left = (deadline - Date.now()) / 1000
+      const left = (deadline - serverNow()) / 1000
       setU(left <= 5 ? 'now' : left <= 10 ? 'soon' : 'calm')
     }
     tick()

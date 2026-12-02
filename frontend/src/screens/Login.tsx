@@ -76,12 +76,17 @@ export function LoginScreen() {
 
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
-      <div className="mx-auto flex min-h-dvh-safe w-full max-w-md flex-col justify-center px-5 pb-[calc(env(safe-area-inset-bottom)+24px)] pt-[calc(env(safe-area-inset-top)+20px)]">
-        <HeroFan w={58} />
+      <div className="mx-auto flex min-h-dvh-safe w-full max-w-md flex-col justify-center px-5 pb-[calc(env(safe-area-inset-bottom)+24px)] pt-[calc(env(safe-area-inset-top)+20px)] [@media(max-height:500px)_and_(min-width:640px)]:max-w-3xl [@media(max-height:500px)_and_(min-width:640px)]:flex-row [@media(max-height:500px)_and_(min-width:640px)]:items-center [@media(max-height:500px)_and_(min-width:640px)]:gap-10 [@media(max-height:500px)_and_(min-width:640px)]:py-4">
+        {/* Short landscape phones: no fan, brand on the left and the form beside it — all on one screen. */}
+        <div className="[@media(max-height:500px)_and_(min-width:640px)]:flex-1">
+        <div className="[@media(max-height:500px)]:hidden">
+          <HeroFan w={58} />
+        </div>
         <Logo size={50} />
-        <p className="mt-2 text-center text-[15px] text-fg-muted">
+        <p className="mt-2 text-center text-[15px] text-fg-muted [@media(max-height:500px)]:mt-1 [@media(max-height:500px)]:text-sm">
           {invited ? 'Увійди, щоб приєднатися до гри' : 'Карткова гра на взятки з замовленням'}
         </p>
+        </div>
 
         <motion.form
           onSubmit={submit}
@@ -89,9 +94,9 @@ export function LoginScreen() {
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className="glass mt-7 rounded-panel p-5"
+          className="glass mt-6 rounded-panel p-5 [@media(max-height:500px)]:mt-4 [@media(max-height:500px)_and_(min-width:640px)]:mt-0 [@media(max-height:500px)_and_(min-width:640px)]:w-[380px] [@media(max-height:500px)_and_(min-width:640px)]:shrink-0 [@media(max-height:500px)_and_(min-width:640px)]:py-4"
         >
-          <div role="tablist" className="relative mb-5 grid grid-cols-2 rounded-2xl bg-night/30 p-1">
+          <div role="tablist" className="relative mb-5 [@media(max-height:500px)]:mb-3 grid grid-cols-2 rounded-2xl bg-night/30 p-1">
             {(
               [
                 ['login', 'Увійти'],
@@ -145,7 +150,7 @@ export function LoginScreen() {
             )}
           </Field>
 
-          <Field label="Пароль" error={showP ? pErr : null} hint={tab === 'register' ? 'Щонайменше 6 символів' : undefined}>
+          <Field label="Пароль" error={showP ? pErr : null} hint={tab === 'register' ? 'Від 6 до 128 символів' : undefined}>
             {(id, describedBy) => (
               <div className="relative">
                 <input
@@ -157,7 +162,7 @@ export function LoginScreen() {
                   onChange={(e) => setPassword(e.target.value.slice(0, 200))}
                   onBlur={() => setTouched((t) => ({ ...t, p: true }))}
                   autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
-                  placeholder="••••••"
+                  placeholder={tab === 'login' ? 'Твій пароль' : 'Мінімум 6 символів'}
                   className={`${inputCls(!!showP)} pr-13`}
                 />
                 <button
@@ -187,10 +192,10 @@ export function LoginScreen() {
             )}
           </AnimatePresence>
 
-          <Button type="submit" variant="primary" size="lg" className="mt-3 w-full" disabled={busy}>
+          <Button type="submit" variant="primary" size="lg" className="mt-2 w-full" disabled={busy}>
             {busy ? (tab === 'login' ? 'Входимо…' : 'Створюємо акаунт…') : tab === 'login' ? 'Увійти' : 'Зареєструватися'}
           </Button>
-          <p className="mt-3 text-center text-[13px] text-fg/45">
+          <p className="mt-3 text-center text-[13px] text-fg-muted">
             {tab === 'login' ? (
               <>
                 Вперше тут?{' '}
@@ -215,7 +220,7 @@ export function LoginScreen() {
 }
 
 const inputCls = (bad: boolean) =>
-  `h-13 w-full rounded-2xl border bg-night/30 px-4 text-[17px] text-fg placeholder:text-fg/25 outline-none transition focus:bg-night/35 ${
+  `h-13 w-full rounded-2xl border bg-night/30 px-4 text-[17px] text-fg placeholder:text-fg/45 outline-none transition focus:bg-night/35 ${
     bad ? 'border-loss/50 focus:border-loss/70' : 'border-line/15 focus:border-accent/50'
   }`
 
@@ -233,14 +238,16 @@ function Field({
   const id = useId()
   const msgId = `${id}-msg`
   return (
-    <div className="mb-3">
+    <div className="mb-4">
       <label htmlFor={id} className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.16em] text-accent-hi/70">
         {label}
       </label>
       {children(id, msgId)}
-      <div id={msgId} className={`mt-1 min-h-[18px] px-1 text-[12.5px] ${error ? 'text-loss' : 'text-fg/40'}`}>
-        {error ?? hint ?? ''}
-      </div>
+      {(error || hint) && (
+        <div id={msgId} className={`mt-1 px-1 text-[12.5px] ${error ? 'text-loss' : 'text-fg/60'}`}>
+          {error ?? hint}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,18 +1,29 @@
 import { MotionConfig } from 'motion/react'
-import { matchRoute, usePath } from './lib/router'
+import { lazy, Suspense, useEffect } from 'react'
+import { matchRoute, navigate, usePath } from './lib/router'
 import { Home } from './screens/Home'
-import { RoomScreen } from './screens/RoomScreen'
 import { Toasts } from './components/ui/Toasts'
 import { ConnectionBanner } from './components/ui/ConnectionBanner'
-import { lazy, Suspense, useEffect } from 'react'
 import { MOCK_ENABLED } from './api/config'
 import { getBackend } from './api'
 import { rememberNext, useAuth } from './store/auth'
 import { useMemes } from './store/memes'
-import { navigate } from './lib/router'
-import { LoginScreen } from './screens/Login'
-import { ProfileScreen } from './screens/Profile'
-import { GameDetailScreen } from './screens/GameDetail'
+
+// Code-split screens: Home stays in the entry chunk; the rest load on demand.
+const loadRoom = () => import('./screens/RoomScreen')
+const RoomScreen = lazy(() => loadRoom().then((m) => ({ default: m.RoomScreen })))
+const LoginScreen = lazy(() => import('./screens/Login').then((m) => ({ default: m.LoginScreen })))
+const ProfileScreen = lazy(() => import('./screens/Profile').then((m) => ({ default: m.ProfileScreen })))
+const GameDetailScreen = lazy(() => import('./screens/GameDetail').then((m) => ({ default: m.GameDetailScreen })))
+
+/** Light placeholder while a screen chunk loads (usually a few ms from cache). */
+function ScreenFallback() {
+  return (
+    <div className="grid h-dvh-safe place-items-center" aria-busy="true" aria-label="Завантаження">
+      <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-accent" />
+    </div>
+  )
+}
 
 // Dev-only sticker gallery: `?mock=1&scene=stickers`.
 const StickerGallery =
@@ -51,6 +62,14 @@ export function App() {
       alive = false
     }
   }, [token])
+
+  // The table is the core of the app: warm its chunk once the first screen is up.
+  useEffect(() => {
+    if (!token) return
+    const ric = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1500))
+    ric(() => void loadRoom())
+  }, [token])
+
   if (StickerGallery)
     return (
       <MotionConfig reducedMotion="user">
@@ -61,17 +80,19 @@ export function App() {
     )
   return (
     <MotionConfig reducedMotion="user">
-      {!token || route.name === 'login' ? (
-        <LoginScreen />
-      ) : !user ? null : route.name === 'room' ? (
-        <RoomScreen key={route.code} code={route.code} />
-      ) : route.name === 'profile' ? (
-        <ProfileScreen />
-      ) : route.name === 'game' ? (
-        <GameDetailScreen key={route.id} id={route.id} />
-      ) : (
-        <Home />
-      )}
+      <Suspense fallback={<ScreenFallback />}>
+        {!token || route.name === 'login' ? (
+          <LoginScreen />
+        ) : !user ? null : route.name === 'room' ? (
+          <RoomScreen key={route.code} code={route.code} />
+        ) : route.name === 'profile' ? (
+          <ProfileScreen />
+        ) : route.name === 'game' ? (
+          <GameDetailScreen key={route.id} id={route.id} />
+        ) : (
+          <Home />
+        )}
+      </Suspense>
       <ConnectionBanner />
       <Toasts />
     </MotionConfig>

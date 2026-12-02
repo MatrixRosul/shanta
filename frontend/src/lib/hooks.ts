@@ -28,23 +28,3 @@ export function useViewport() {
   }, [])
   return vp
 }
-
-/** Re-renders every `ms` while `active`. Returns Date.now(). */
-export function useNow(active: boolean, ms = 250) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return
-    const id = setInterval(() => setNow(Date.now()), ms)
-    return () => clearInterval(id)
-  }, [active, ms])
-  return now
-}
-
-export function usePrevious<T>(value: T): T | undefined {
-  const ref = useRef<T | undefined>(undefined)
-  const prev = ref.current
-  useEffect(() => {
-    ref.current = value
-  })
-  return prev
-}

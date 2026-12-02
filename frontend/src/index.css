@@ -29,7 +29,7 @@
   --color-card-lo: #f6ecdc;
   --color-court-hi: #fff4e4;
   --color-court-lo: #ffe2bb;
-  --color-suit-red: #e0605a;
+  --color-suit-red: #c4443f; /* ≥4.5:1 on --color-card (small indices) */
   --color-suit-black: #2a2b45;
   --color-suit-red-soft: #ff958e; /* suit colours on dark UI */
   --color-suit-black-soft: #e6e3f7;
@@ -82,6 +82,7 @@
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation; /* no double-tap zoom; pinch-zoom stays available */
     background: var(--color-dusk);
   }
   body {

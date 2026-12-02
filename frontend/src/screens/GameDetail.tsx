@@ -4,11 +4,12 @@ import { ApiError, getBackend } from '../api'
 import type { GameDetail, GamePlayer } from '../protocol'
 import { fmtDuration, fmtScore, fmtWhen, plural } from '../lib/format'
 import { Avatar } from '../components/ui/Avatar'
+import { avatarKey } from '../lib/avatar'
 import { Button } from '../components/ui/Button'
 import { CountUp } from '../components/ui/CountUp'
 import { Roadmap } from '../components/Roadmap'
 import { ScoreTable } from '../components/Scoreboard'
-import { avatarIdOf, ModeIcons, PlaceBadge, placeLabel } from '../components/profile'
+import { ModeIcons, PlaceBadge, placeLabel } from '../components/profile'
 import { MODES } from '../components/modes'
 import { navigate } from '../lib/router'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -69,8 +70,8 @@ export function GameDetailScreen({ id }: { id: string }) {
           </div>
         ) : !g ? (
           <div className="mt-4 space-y-3">
-            <div className="glass h-52 animate-pulse rounded-panel opacity-60" />
-            <div className="glass h-28 animate-pulse rounded-panel opacity-60" />
+            <div className="glass h-52 animate-pulse rounded-panel motion-reduce:animate-none opacity-60" />
+            <div className="glass h-28 animate-pulse rounded-panel motion-reduce:animate-none opacity-60" />
           </div>
         ) : (
           <Detail g={g} />
@@ -83,11 +84,11 @@ export function GameDetailScreen({ id }: { id: string }) {
 function Detail({ g }: { g: GameDetail }) {
   const columns = [...g.players]
     .sort((a, b) => a.seat - b.seat)
-    .map((p) => ({ seat: p.seat, id: avatarIdOf(g, p), name: p.name, score: p.score, bot: p.is_bot, me: p.is_me }))
+    .map((p) => ({ seat: p.seat, id: avatarKey(p), name: p.name, score: p.score, bot: p.is_bot, me: p.is_me }))
   const cfg = g.config
   return (
     <>
-      <Podium players={g.players} game={g} />
+      <Podium players={g.players} />
 
       <Section title="Карта партії" aside={`${g.deals_total} ${plural(g.deals_total, 'роздача', 'роздачі', 'роздач')}`}>
         <Roadmap schedule={g.schedule} history={g.history} mySeat={g.my_seat} finished variant="full" />
@@ -122,7 +123,7 @@ function Section({ title, aside, children }: { title: string; aside?: string; ch
     <section className="mt-7">
       <div className="mb-2.5 flex items-baseline justify-between px-1">
         <h2 className="font-display text-lg font-extrabold text-fg">{title}</h2>
-        {aside && <span className="text-sm text-fg/45">{aside}</span>}
+        {aside && <span className="text-sm text-fg/60">{aside}</span>}
       </div>
       {children}
     </section>
@@ -139,7 +140,7 @@ function Row({ a, b }: { a: string; b: ReactNode }) {
 }
 
 /** Final standings: top 3 on a podium (2 · 1 · 3), everybody else listed below. */
-function Podium({ players, game }: { players: GamePlayer[]; game: GameDetail }) {
+function Podium({ players }: { players: GamePlayer[] }) {
   const byPlace = [...players].sort((a, b) => a.place - b.place || a.seat - b.seat)
   const top = byPlace.slice(0, 3)
   const rest = byPlace.slice(3)
@@ -171,7 +172,7 @@ function Podium({ players, game }: { players: GamePlayer[]; game: GameDetail }) 
                 <path d="M3 19 1.5 5l7.5 6L15 1l6 10 7.5-6L27 19z" fill="var(--color-accent)" stroke="var(--color-ava-fg)" strokeWidth="2" strokeLinejoin="round" />
               </motion.svg>
             )}
-            <Avatar id={avatarIdOf(game, p)} name={p.name} size={p.place === 1 ? 58 : 46} bot={p.is_bot} />
+            <Avatar id={avatarKey(p)} name={p.name} size={p.place === 1 ? 58 : 46} bot={p.is_bot} />
             <div className={`mt-1.5 max-w-full truncate text-center text-sm font-bold ${p.is_me ? 'text-accent-hi' : 'text-fg'}`}>
               {p.name}
             </div>
@@ -198,7 +199,7 @@ function Podium({ players, game }: { players: GamePlayer[]; game: GameDetail }) 
           {rest.map((p) => (
             <li key={p.seat} className={`flex items-center gap-3 rounded-2xl px-3 py-2 ${p.is_me ? 'bg-accent/10 ring-1 ring-accent/25' : 'bg-chip'}`}>
               <PlaceBadge place={p.place} size={28} />
-              <Avatar id={avatarIdOf(game, p)} name={p.name} size={30} bot={p.is_bot} />
+              <Avatar id={avatarKey(p)} name={p.name} size={30} bot={p.is_bot} />
               <span className={`min-w-0 flex-1 truncate font-semibold ${p.is_me ? 'text-accent-hi' : 'text-fg'}`}>{p.name}</span>
               <span className="font-display font-black tabular">{fmtScore(p.score)}</span>
             </li>

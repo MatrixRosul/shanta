@@ -58,8 +58,6 @@ export const useMemes = create<MemesState>((set, get) => ({
   },
 }))
 
-export const memeById = (id: string) => useMemes.getState().list.find((m) => m.id === id)
-
 // Logout / expired session → drop everything (and free the blobs).
 useAuth.subscribe((s, prev) => {
   if (prev.token && s.token !== prev.token) useMemes.getState().reset()

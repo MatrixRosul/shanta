@@ -1,15 +1,11 @@
 import { AnimatePresence, LayoutGroup, motion, Reorder, useDragControls, useReducedMotion } from 'motion/react'
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ALL_MODES, type MatchConfig, type ModeType } from '../../protocol'
 import { MODE_NAME } from '../../lib/cards'
 import { plural } from '../../lib/format'
 import { dealSchedule, extraDeals, maxHand, type DealSpec } from '../../lib/schedule'
 import { MODES, ModeIcon } from '../modes'
 import { Roadmap } from '../Roadmap'
-
-export function countDeals(cfg: MatchConfig, n: number): number {
-  return n < 1 ? 0 : dealSchedule(cfg, n).length
-}
 
 const deals = (n: number) => `${n} ${plural(n, 'роздача', 'роздачі', 'роздач')}`
 
@@ -58,6 +54,44 @@ export function MatchSettings({ config, editable, players, wide, onChange }: Pro
   }
   const disabled = ALL_MODES.filter((m) => !config.modes.includes(m))
 
+  // Toggling a mode would move its row (enabled rows on top, disabled below), so the next tap
+  // in the same spot would hit a different mode. Freeze the visual order while the user is
+  // toggling; re-sort when the mouse leaves the list or ~2.5 s after the last touch toggle.
+  const [frozen, setFrozen] = useState<ModeType[] | null>(null)
+  const thaw = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(thaw.current), [])
+  const rows = frozen ? [...frozen, ...ALL_MODES.filter((m) => !frozen.includes(m))] : [...order.filter((m) => config.modes.includes(m)), ...config.modes.filter((m) => !order.includes(m)), ...disabled]
+  // …and keep the list itself from jumping: the roadmap above can't shrink while frozen, and if it
+  // grows the scroll position is compensated, so the toggle stays under the finger.
+  const roadRef = useRef<HTMLDivElement>(null)
+  const [lockH, setLockH] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = roadRef.current
+    if (lockH == null || !el) return
+    let h = el.offsetHeight
+    const sp = scrollParent(el)
+    const ro = new ResizeObserver(() => {
+      const d = el.offsetHeight - h
+      h = el.offsetHeight
+      if (Math.abs(d) > 0.5) sp.scrollBy(0, d)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [lockH])
+  const toggle = (m: ModeType, on: boolean, touch: boolean) => {
+    if (!frozen) setLockH(roadRef.current?.offsetHeight ?? null)
+    setFrozen((f) => f ?? rows)
+    clearTimeout(thaw.current)
+    // Mouse: re-sort when the pointer leaves the list. Touch has no hover, so wait for a pause.
+    if (touch) thaw.current = setTimeout(unfreeze, 2500)
+    set({ modes: on ? [...config.modes, m] : config.modes.filter((x) => x !== m) })
+  }
+  const unfreeze = () => {
+    clearTimeout(thaw.current)
+    setFrozen(null)
+    setLockH(null)
+  }
+
   // Preview player count: the real seats, or a picked "what if" when fewer than 2 are in the room.
   const [whatIf, setWhatIf] = useState(4)
   const n = players >= 2 ? players : whatIf
@@ -83,7 +117,11 @@ export function MatchSettings({ config, editable, players, wide, onChange }: Pro
   return (
     <div className="space-y-6">
       {/* ---- roadmap: the result of everything below ---- */}
-      <div className={`rounded-2xl border border-accent/15 bg-night/25 ${wide ? 'p-5' : 'p-3.5 sm:p-4'}`}>
+      <div
+        ref={roadRef}
+        style={frozen && lockH ? { minHeight: lockH } : undefined}
+        className={`rounded-2xl border border-accent/15 bg-night/25 ${wide ? 'p-5' : 'p-3.5 sm:p-4'}`}
+      >
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
           <h3 className="font-display text-base font-extrabold text-fg lg:text-[18px]">Карта партії</h3>
           <span className="text-xs text-fg-muted tabular lg:text-[14px]">
@@ -100,7 +138,7 @@ export function MatchSettings({ config, editable, players, wide, onChange }: Pro
                   type="button"
                   onClick={() => setWhatIf(k)}
                   aria-pressed={whatIf === k}
-                  className={`relative h-8 flex-1 rounded-[10px] text-sm font-bold tabular transition-colors ${whatIf === k ? 'text-accent-fg' : 'text-fg-muted hover:text-fg'}`}
+                  className={`relative h-10 flex-1 rounded-[10px] text-sm font-bold tabular transition-colors ${whatIf === k ? 'text-accent-fg' : 'text-fg-muted hover:text-fg'}`}
                 >
                   {whatIf === k && <motion.span layoutId="whatif" className="absolute inset-0 rounded-[10px] bg-accent" transition={spring} />}
                   <span className="relative">{k}</span>
@@ -116,64 +154,70 @@ export function MatchSettings({ config, editable, players, wide, onChange }: Pro
 
       <div className={wide ? 'grid grid-cols-1 items-start gap-6 xl:grid-cols-2' : 'space-y-6'}>
       {/* ---- modes ---- */}
+      <div>
       <Section title="Режими" aside={editable ? 'Порядок — перетягуванням' : undefined}>
         <LayoutGroup id="modes">
-          <Reorder.Group axis="y" values={order} onReorder={(modes: ModeType[]) => editable && setOrder(modes)} className="space-y-2">
-            {order.map((m) => (
-              <ModeRow
-                key={m}
-                mode={m}
-                meta={meta(m)}
-                editable={editable}
-                onDrop={commitOrder}
-                onMove={(d) => move(m, d)}
-                onToggle={() => config.modes.length > 1 && set({ modes: config.modes.filter((x) => x !== m) })}
-                canToggle={config.modes.length > 1}
-              />
-            ))}
+          <Reorder.Group
+            axis="y"
+            values={order}
+            onReorder={(modes: ModeType[]) => editable && setOrder(modes)}
+            onPointerLeave={(e) => e.pointerType === 'mouse' && frozen && unfreeze()}
+            className="space-y-2"
+          >
+            {rows.map((m) =>
+              config.modes.includes(m) ? (
+                <ModeRow
+                  key={m}
+                  mode={m}
+                  meta={meta(m)}
+                  editable={editable}
+                  onDrop={commitOrder}
+                  onDragStart={unfreeze}
+                  onMove={(d) => move(m, d)}
+                  onToggle={(touch) => config.modes.length > 1 && toggle(m, false, touch)}
+                  locked={config.modes.length <= 1}
+                />
+              ) : (
+                <motion.li
+                  key={m}
+                  layoutId={reduce ? undefined : `mode-${m}`}
+                  transition={spring}
+                  className="flex min-h-[60px] items-center gap-2.5 rounded-2xl border border-dashed border-line/15 py-2 pl-1 pr-1.5"
+                >
+                  {editable ? <span className="w-6 shrink-0" /> : <span className="w-1.5" />}
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-haze/5 text-fg/50">
+                    <ModeIcon mode={m} size={20} accent={false} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="whitespace-nowrap font-bold text-fg/70 lg:text-[16px]">{MODE_NAME[m]}</div>
+                    <div className="truncate text-xs text-fg/60 lg:text-[13px]">вимкнено</div>
+                  </div>
+                  {editable && <Toggle on={false} onClick={(touch) => toggle(m, true, touch)} label={`Увімкнути ${MODE_NAME[m]}`} />}
+                </motion.li>
+              ),
+            )}
           </Reorder.Group>
-          {disabled.length > 0 && (
-            <div className="mt-2 space-y-2">
-              <AnimatePresence initial={false}>
-                {disabled.map((m) => (
-                  <motion.div
-                    key={m}
-                    layoutId={reduce ? undefined : `mode-${m}`}
-                    transition={spring}
-                    className="flex min-h-[60px] items-center gap-2.5 rounded-2xl border border-dashed border-line/12 py-2 pl-1 pr-2.5"
-                  >
-                    {editable ? <span className="w-6 shrink-0" /> : <span className="w-1.5" />}
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-haze/5 text-fg/40">
-                      <ModeIcon mode={m} size={20} accent={false} />
-                    </span>
-                    <div className="min-w-0 flex-1 opacity-50">
-                      <div className="whitespace-nowrap font-bold text-fg">{MODE_NAME[m]}</div>
-                      <div className="truncate text-xs text-fg-muted">вимкнено</div>
-                    </div>
-                    {editable && <Toggle on={false} onClick={() => set({ modes: [...config.modes, m] })} label={`Увімкнути ${MODE_NAME[m]}`} />}
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </div>
-          )}
         </LayoutGroup>
       </Section>
+      </div>
 
       <div className="space-y-6">
       {/* ---- deals ---- */}
       <Section title="Роздачі">
         <div className="space-y-4">
-          <Field label="Пік у Стандарті" hint={`роздача з ${x} карт`}>
-            <Segmented
-              editable={editable}
-              value={config.max_deal_repeats}
-              onChange={(v) => set({ max_deal_repeats: v })}
-              options={[
-                { value: 'once', label: 'Раз' },
-                { value: 'per_player', label: `Кожен гравець ×${N}` },
-              ]}
-            />
-          </Field>
+          {config.modes.includes('standard') && (
+            <Field label="Пік у Стандарті" hint={`роздача з ${x} карт`}>
+              <Segmented
+                editable={editable}
+                value={config.max_deal_repeats}
+                onChange={(v) => set({ max_deal_repeats: v })}
+                options={[
+                  { value: 'once', label: 'Раз' },
+                  { value: 'per_player', label: `Кожен гравець ×${N}` },
+                ]}
+              />
+            </Field>
+          )}
           <Field label="Додаткові режими" hint="роздач у кожному">
             <Segmented
               editable={editable}
@@ -259,7 +303,7 @@ function Section({ title, aside, children }: { title: string; aside?: string; ch
     <section>
       <div className="mb-2.5 flex items-baseline justify-between gap-2 px-0.5">
         <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-hi/70 lg:text-[13px]">{title}</h3>
-        {aside && <span className="text-[11px] text-fg/35 lg:text-[12px]">{aside}</span>}
+        {aside && <span className="text-xs text-fg/60 lg:text-[13px]">{aside}</span>}
       </div>
       {children}
     </section>
@@ -278,23 +322,36 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   )
 }
 
-function Toggle({ on, onClick, disabled, label }: { on: boolean; onClick: () => void; disabled?: boolean; label: string }) {
+/** Switch with a 40×56 hit area. `locked` keeps it visibly ON with a padlock instead of a greyed-out look. */
+function Toggle({ on, onClick, locked, label }: { on: boolean; onClick: (touch: boolean) => void; locked?: boolean; label: string }) {
+  const touch = useRef(false)
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors lg:cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${on ? 'bg-accent' : 'bg-haze/12'} disabled:opacity-40`}
+      aria-label={locked ? `${label}: потрібен хоча б один режим` : label}
+      aria-disabled={locked || undefined}
+      onPointerDown={(e) => (touch.current = e.pointerType !== 'mouse')}
+      onClick={() => !locked && onClick(touch.current)}
+      title={locked ? 'Потрібен хоча б один режим' : undefined}
+      className={`group grid h-10 w-14 shrink-0 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${locked ? 'cursor-not-allowed' : 'lg:cursor-pointer'}`}
     >
-      <motion.span
-        className="absolute top-0.5 h-6 w-6 rounded-full bg-fg shadow"
-        initial={false}
-        animate={{ left: on ? 22 : 2 }}
-        transition={{ type: 'spring', stiffness: 600, damping: 36 }}
-      />
+      <span className={`relative block h-7 w-12 rounded-full transition-colors ${on ? (locked ? 'bg-accent/55' : 'bg-accent') : 'bg-haze/15 group-hover:bg-haze/20'}`}>
+        <motion.span
+          className="absolute top-0.5 grid h-6 w-6 place-items-center rounded-full bg-fg text-accent-lo shadow"
+          initial={false}
+          animate={{ left: on ? 22 : 2 }}
+          transition={{ type: 'spring', stiffness: 600, damping: 36 }}
+        >
+          {locked && (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <rect x="5" y="11" width="14" height="10" rx="2" />
+              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+            </svg>
+          )}
+        </motion.span>
+      </span>
     </button>
   )
 }
@@ -304,16 +361,18 @@ function ModeRow({
   meta,
   editable,
   onToggle,
-  canToggle,
+  locked,
   onDrop,
+  onDragStart,
   onMove,
 }: {
   mode: ModeType
   meta: string
   editable: boolean
-  onToggle: () => void
-  canToggle: boolean
+  onToggle: (touch: boolean) => void
+  locked: boolean
   onDrop: () => void
+  onDragStart: () => void
   onMove: (d: -1 | 1) => void
 }) {
   const controls = useDragControls()
@@ -334,16 +393,19 @@ function ModeRow({
       dragControls={controls}
       onDragEnd={onDrop}
       transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-      className="flex min-h-[60px] items-center gap-2.5 rounded-2xl border border-line/12 bg-surface/70 py-2 pl-1 pr-2.5"
+      className="flex min-h-[60px] items-center gap-2.5 rounded-2xl border border-line/12 bg-surface/70 py-2 pl-1 pr-1.5"
       whileDrag={{ scale: 1.02, boxShadow: 'var(--shadow-card-lg)', zIndex: 5 }}
     >
       {editable ? (
         <button
           type="button"
           aria-label={`Перемістити ${MODE_NAME[mode]} (стрілки вгору/вниз)`}
-          onPointerDown={(e) => controls.start(e)}
+          onPointerDown={(e) => {
+            onDragStart()
+            controls.start(e)
+          }}
           onKeyDown={onKey}
-          className="-my-2 grid w-6 shrink-0 cursor-grab touch-none place-items-center self-stretch rounded-lg text-fg/25 hover:text-fg/50 focus-visible:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 active:cursor-grabbing"
+          className="-my-2 grid w-6 shrink-0 cursor-grab touch-none place-items-center self-stretch rounded-lg text-fg/45 hover:text-fg/70 focus-visible:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 active:cursor-grabbing"
         >
           <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden>
             {[2.5, 8, 13.5].map((y) => (
@@ -363,8 +425,9 @@ function ModeRow({
       <div className="min-w-0 flex-1">
         <div className="whitespace-nowrap font-bold leading-tight text-fg lg:text-[16px]">{MODE_NAME[mode]}</div>
         <div className="text-xs leading-snug tabular text-fg-muted lg:text-[13px]">{meta}</div>
+        {editable && locked && <div className="text-xs leading-snug text-accent-hi/90 lg:text-[13px]">потрібен хоча б один режим</div>}
       </div>
-      {editable && <Toggle on onClick={onToggle} disabled={!canToggle} label={`Вимкнути ${MODE_NAME[mode]}`} />}
+      {editable && <Toggle on onClick={onToggle} locked={locked} label={`Вимкнути ${MODE_NAME[mode]}`} />}
     </Reorder.Item>
   )
 }
@@ -421,7 +484,7 @@ function Stepper({
   editable: boolean
   format?: (v: number) => string
 }) {
-  const btn = 'grid h-9 w-9 place-items-center rounded-xl text-lg text-fg/80 enabled:hover:bg-haze/8 disabled:opacity-25'
+  const btn = 'grid h-10 w-10 place-items-center rounded-xl text-lg text-fg/80 enabled:hover:bg-haze/8 disabled:opacity-25'
   return (
     <div className="flex shrink-0 items-center rounded-2xl border border-line/10 bg-night/25 p-0.5">
       {editable && (
@@ -437,4 +500,13 @@ function Stepper({
       )}
     </div>
   )
+}
+
+/** Nearest scrolling ancestor (the lobby page itself scrolls on phones, the settings pane on desktop). */
+function scrollParent(el: HTMLElement): { scrollBy: (x: number, y: number) => void } {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p
+  }
+  return window
 }

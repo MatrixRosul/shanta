@@ -61,7 +61,7 @@ export function Hud({ game, onMenu, onScores, darkMultiplier }: Props) {
             {game.mode === 'dark' && <span className="ml-1 text-sm">×{darkMultiplier}</span>}
           </motion.div>
         </AnimatePresence>
-        <div className="mt-0.5 flex items-center justify-center gap-1.5 whitespace-nowrap text-[11px] text-fg-muted tabular sm:text-xs">
+        <div className="mt-0.5 flex items-center justify-center gap-1.5 whitespace-nowrap text-[12px] text-fg-muted tabular sm:text-xs">
           <span>
             {game.deal_index + 1}/{game.deals_total} · {game.hand_size} {plural(game.hand_size, 'карта', 'карти', 'карт')}
           </span>
@@ -123,7 +123,7 @@ export function Hud({ game, onMenu, onScores, darkMultiplier }: Props) {
           </motion.span>
         </AnimatePresence>
         <span className="hidden flex-col leading-none min-[380px]:flex">
-          <span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-fg-muted">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-fg-muted">
             {game.trump || darkHidden ? 'Козир' : sevenNoTrump ? '7♠ · козиря' : 'Козиря'}
           </span>
           <span className="mt-[3px] text-[12.5px] font-bold" style={{ color: game.trump ? tint : 'var(--color-fg)' }}>

@@ -45,7 +45,7 @@ function Bump({ taken, children }: { taken: number; children: ReactNode }) {
  *  soft orange on overtricks. Most of the time the table stays calm and neutral. */
 export function BidBadge({ bid, taken, hasBids, size = 'sm' }: Props) {
   const md = size === 'md'
-  const text = md ? 'text-[13px] h-6 px-2' : 'text-[11px] h-5 px-1.5'
+  const text = md ? 'text-[13px] h-6 px-2' : 'text-[12px] h-5 px-1.5'
   const full = hasBids ? `взяв ${taken} / замовив ${bid ?? '–'}` : `взяв ${taken}`
   if (!hasBids) {
     return (
@@ -58,7 +58,7 @@ export function BidBadge({ bid, taken, hasBids, size = 'sm' }: Props) {
   }
   const tone =
     bid == null
-      ? 'bg-chip ring-line/10 text-fg/50'
+      ? 'bg-chip ring-line/10 text-fg/60'
       : taken === bid
         ? 'bg-win/15 ring-win/40 text-win'
         : taken > bid
@@ -75,15 +75,15 @@ export function BidBadge({ bid, taken, hasBids, size = 'sm' }: Props) {
         className="inline-flex"
       >
         {bid == null ? (
-          <span className={`inline-flex items-center rounded-full font-semibold ring-1 ${tone} ${text}`} title="ще не замовив">
+          <span className={`inline-flex items-center rounded-full font-semibold ring-1 ${tone} ${text}`} title="ще не замовив" aria-label="ще не замовив">
             <span className="tracking-widest">···</span>
           </span>
         ) : (
           <Bump taken={taken}>
             <span title={full} aria-label={full} className={`inline-flex items-center rounded-full font-bold tabular ring-1 transition-colors duration-500 ${tone} ${text}`}>
               <span>{taken}</span>
-              <span className="mx-[1px] opacity-40">/</span>
-              <span className="opacity-70">{bid}</span>
+              <span className="mx-[1px] opacity-50" aria-hidden>/</span>
+              <span className="opacity-80">{bid}</span>
             </span>
           </Bump>
         )}

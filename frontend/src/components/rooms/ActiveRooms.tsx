@@ -1,5 +1,5 @@
 // "Активні ігри": rooms I still have a seat in (GET /api/me/rooms), with one-tap rejoin.
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, getBackend } from '../../api'
 import { navigate } from '../../lib/router'
@@ -9,6 +9,7 @@ import { useAuth } from '../../store/auth'
 import { useGame } from '../../store/game'
 import type { ActiveRoom } from '../../protocol'
 import { Avatar } from '../ui/Avatar'
+import { avatarKey } from '../../lib/avatar'
 import { Button } from '../ui/Button'
 
 /**
@@ -79,9 +80,9 @@ function PlayerStack({ players, size }: { players: ActiveRoom['players']; size: 
   return (
     <div className="flex items-center">
       {players.map((p, i) => (
-        <div key={i} className="relative" style={{ marginLeft: i ? -size * 0.28 : 0, zIndex: players.length - i }} title={`${p.name}${p.is_bot ? ' (бот)' : ''}${p.connected ? ' · онлайн' : ''}`}>
+        <div key={i} className="relative" style={{ marginLeft: i ? Math.round(size * 0.12) : 0, zIndex: players.length - i }} title={`${p.name}${p.is_bot ? ' (бот)' : ''}${p.connected ? ' · онлайн' : ''}`}>
           <div className="rounded-full" style={{ boxShadow: '0 0 0 2px var(--color-night)' }}>
-            <Avatar id={p.user_id ?? `bot:${p.name}`} name={p.name} size={size} bot={p.is_bot} dim={!p.connected && !p.is_bot && p.user_id !== me} />
+            <Avatar id={avatarKey(p)} name={p.name} size={size} bot={p.is_bot} dim={!p.connected && !p.is_bot && p.user_id !== me} />
           </div>
           {p.connected && !p.is_bot && (
             <span className="absolute -bottom-px -right-px rounded-full bg-win" style={{ width: size * 0.3, height: size * 0.3, boxShadow: '0 0 0 2px var(--color-night)' }} />
@@ -97,8 +98,9 @@ export function ActiveRoomsHero({ grid }: { grid?: boolean } = {}) {
   const { rooms, loading, drop } = useActiveRooms()
   const { busy, rejoin } = useRejoin(drop)
   const hero = rooms?.length === 1 && rooms[0].status === 'playing'
+  const reduce = useReducedMotion()
 
-  if (loading) return <div className="glass mb-4 h-[132px] animate-pulse rounded-panel opacity-50" />
+  if (loading) return <div className="glass mb-4 h-[132px] animate-pulse rounded-panel opacity-50 motion-reduce:animate-none" />
   return (
     <AnimatePresence initial={true}>
       {rooms && rooms.length > 0 && (
@@ -113,7 +115,7 @@ export function ActiveRoomsHero({ grid }: { grid?: boolean } = {}) {
         >
           <div className="mb-2 mt-1 flex items-center gap-2 px-1">
             <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60 motion-reduce:animate-none" />
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent" />
             </span>
             <h2 className="font-display text-base font-extrabold text-fg">{hero ? 'Гра чекає на тебе' : 'Активні ігри'}</h2>
@@ -135,7 +137,7 @@ export function ActiveRoomsHero({ grid }: { grid?: boolean } = {}) {
                     aria-hidden
                     className="pointer-events-none absolute inset-0 rounded-panel"
                     style={{ background: 'radial-gradient(120% 90% at 0% 0%, rgb(255 196 119 / .22), transparent 60%)' }}
-                    animate={{ opacity: [0.6, 1, 0.6] }}
+                    animate={reduce ? undefined : { opacity: [0.6, 1, 0.6] }}
                     transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
                   />
                 )}
@@ -145,18 +147,30 @@ export function ActiveRoomsHero({ grid }: { grid?: boolean } = {}) {
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-fg/80">
                       <span className="font-semibold">{statusText(r)}</span>
                       {r.status === 'playing' && r.score != null && (
-                        <span className={`rounded-full bg-chip px-2 py-px text-xs font-bold tabular ${r.score < 0 ? 'text-loss' : 'text-fg'}`}>{fmtScore(r.score)} оч.</span>
+                        <span className={`whitespace-nowrap rounded-full bg-chip px-2 py-px text-xs font-bold tabular ${r.score < 0 ? 'text-loss' : 'text-fg'}`}>{fmtScore(r.score)} оч.</span>
+                      )}
+                      {r.online > 0 && (
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-fg-muted">
+                          <span className="h-1.5 w-1.5 rounded-full bg-win" aria-hidden />
+                          {r.online} онлайн
+                        </span>
                       )}
                     </div>
                   </div>
                   <div className="shrink-0 pt-1 text-xs text-fg-muted">{since(r)}</div>
                 </div>
                 <div className="relative mt-3 flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="min-w-0 overflow-hidden">
                     <PlayerStack players={r.players} size={30} />
-                    {r.online > 0 && <span className="truncate text-xs text-fg-muted">{r.online} онлайн</span>}
                   </div>
-                  <Button type="button" variant="primary" size={hero ? 'lg' : 'md'} disabled={busy !== null} onClick={() => void rejoin(r.code)} className="shrink-0">
+                  {/* Secondary on purpose: «Створити гру» stays the one loud CTA on the screen. */}
+                  <Button
+                    type="button"
+                    variant="soft"
+                    disabled={busy !== null}
+                    onClick={() => void rejoin(r.code)}
+                    className="shrink-0 !border-accent/40 !text-accent-hi lg:cursor-pointer"
+                  >
                     {busy === r.code ? 'Повертаємось…' : 'Повернутися'}
                   </Button>
                 </div>
@@ -192,15 +206,21 @@ export function ActiveRoomsCompact() {
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
                 <span className="font-display font-black tabular tracking-[0.15em] text-accent-hi">{r.code}</span>
-                <span className="truncate text-sm text-fg/80">{statusText(r)}</span>
-                {r.status === 'playing' && r.score != null && <span className="text-sm font-bold tabular text-fg">{fmtScore(r.score)}</span>}
+                <span className="truncate text-sm text-fg/80" title={statusText(r)}>
+                  {r.status === 'lobby' || !r.deal ? 'Лобі' : `Роздача ${r.deal.index}/${r.deal.total}`}
+                </span>
               </div>
-              <div className="mt-1 flex items-center gap-2">
+              <div className="mt-1 flex min-w-0 items-center gap-2">
                 <PlayerStack players={r.players} size={22} />
-                <span className="truncate text-[11px] text-fg-muted">{since(r)}</span>
+                <span className="min-w-0 truncate text-xs text-fg-muted">
+                  {r.status === 'playing' && r.score != null && (
+                    <b className={`font-bold tabular ${r.score < 0 ? 'text-loss' : 'text-fg'}`}>{fmtScore(r.score)} оч. · </b>
+                  )}
+                  {since(r)}
+                </span>
               </div>
             </div>
-            <span className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-sm font-bold text-accent-fg">{busy === r.code ? '…' : 'Повернутися'}</span>
+            <span className="shrink-0 rounded-full bg-accent px-3 py-2 text-sm font-bold text-accent-fg">{busy === r.code ? '…' : 'Повернутися'}</span>
           </motion.button>
         ))}
       </div>

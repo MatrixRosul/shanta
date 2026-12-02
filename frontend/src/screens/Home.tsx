@@ -10,7 +10,6 @@ import { fmtScore, fmtWhen } from '../lib/format'
 import type { GameSummary } from '../protocol'
 import { Avatar } from '../components/ui/Avatar'
 import { ModeIcons, PlaceBadge } from '../components/profile'
-import { useGame } from '../store/game'
 import { Button } from '../components/ui/Button'
 import { Logo } from '../components/ui/Logo'
 import { HeroFan } from '../components/ui/HeroFan'
@@ -22,7 +21,7 @@ export function Home() {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState<null | 'create' | 'join'>(null)
   const [games, setGames] = useState<GameSummary[] | null>(null)
-  const toast = useGame((s) => s.toast)
+  const [joinErr, setJoinErr] = useState<string | null>(null)
   const desktop = useViewport().w >= 1024
 
   useEffect(() => {
@@ -46,15 +45,25 @@ export function Home() {
   async function join(e?: FormEvent) {
     e?.preventDefault()
     const c = code.trim().toUpperCase()
-    if (c.length < 4) return toast('Введи код кімнати', 'info')
+    if (c.length < 4) return setJoinErr('Код — щонайменше 4 символи')
     setBusy('join')
+    setJoinErr(null)
     try {
       const be = await getBackend()
       const r = await be.joinRoom(c)
       saveSession(r.code, { player_id: r.player_id, token: r.token, name: user?.display_name ?? '' })
       navigate(`/r/${r.code}`)
     } catch (err) {
-      if (!(err instanceof ApiError && err.status === 401)) toast(err instanceof ApiError ? err.message : 'Не вдалося приєднатися')
+      if (err instanceof ApiError && err.status === 401) return
+      setJoinErr(
+        err instanceof ApiError && err.status === 404
+          ? 'Кімнату з таким кодом не знайдено — перевір код'
+          : err instanceof ApiError && err.status === 0
+            ? 'Немає зв’язку з сервером'
+            : err instanceof ApiError
+              ? err.message
+              : 'Не вдалося приєднатися',
+      )
     } finally {
       setBusy(null)
     }
@@ -109,7 +118,7 @@ export function Home() {
               {busy === 'create' ? 'Створюємо…' : 'Створити гру'}
             </Button>
 
-            <div className="my-5 flex items-center gap-3 text-xs uppercase tracking-[0.2em] text-fg/35">
+            <div className="my-5 flex items-center gap-3 text-xs uppercase tracking-[0.2em] text-fg/60">
               <span className="h-px flex-1 bg-accent/15" />
               або за кодом
               <span className="h-px flex-1 bg-accent/15" />
@@ -118,18 +127,34 @@ export function Home() {
             <div className="flex gap-2">
               <input
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8))}
+                onChange={(e) => {
+                  setCode(e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8))
+                  setJoinErr(null)
+                }}
                 onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void join())}
                 placeholder="КОД"
                 aria-label="Код кімнати"
+                aria-invalid={!!joinErr}
+                aria-describedby="join-msg"
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck={false}
-                className="h-13 min-w-0 flex-1 rounded-2xl border border-line/15 bg-night/30 px-4 text-center font-display font-black tabular text-xl tracking-[0.35em] text-accent-hi placeholder:tracking-[0.2em] placeholder:text-fg/20 outline-none transition focus:border-accent/50"
+                className={`h-13 min-w-0 flex-1 rounded-2xl border bg-night/30 px-4 text-center font-display font-black tabular text-xl tracking-[0.35em] text-accent-hi placeholder:tracking-[0.2em] placeholder:text-fg/35 outline-none transition ${joinErr ? 'border-loss/55 focus:border-loss/70' : 'border-line/15 focus:border-accent/50'}`}
               />
-              <Button type="button" size="lg" onClick={() => void join()} disabled={busy !== null} className="!h-13">
-                {busy === 'join' ? '…' : 'Увійти'}
+              <Button
+                type="button"
+                size="lg"
+                onClick={() => void join()}
+                disabled={busy !== null || code.trim().length < 4}
+                className="!h-13 shrink-0 !px-4 lg:cursor-pointer"
+              >
+                {busy === 'join' ? 'Шукаємо…' : 'Приєднатися'}
               </Button>
+            </div>
+            <div id="join-msg" role="status" aria-live="polite">
+              {(joinErr || (code.length > 0 && code.length < 4)) && (
+                <p className={`mt-2 px-1 text-center text-[13px] ${joinErr ? 'text-loss' : 'text-fg/60'}`}>{joinErr ?? 'Код кімнати — 5 символів'}</p>
+              )}
             </div>
           </motion.form>
 
@@ -177,13 +202,13 @@ function RecentGames({ games }: { games: GameSummary[] | null }) {
                 <PlaceBadge place={g.my_place} size={30} />
                 <div className="min-w-0">
                   <div className={`font-display text-lg font-black leading-none tabular ${g.my_score < 0 ? 'text-loss' : 'text-fg'}`}>{fmtScore(g.my_score)}</div>
-                  <div className="mt-0.5 truncate text-[11px] text-fg-muted">{fmtWhen(g.finished_at)}</div>
+                  <div className="mt-0.5 truncate text-xs text-fg-muted">{fmtWhen(g.finished_at)}</div>
                 </div>
               </div>
               <ModeIcons modes={g.modes} size={13} />
             </motion.button>
           ) : (
-            <div key={i} className="glass h-[92px] w-[168px] shrink-0 animate-pulse rounded-[20px] opacity-50" />
+            <div key={i} className="glass h-[92px] w-[168px] shrink-0 animate-pulse rounded-[20px] opacity-50 motion-reduce:animate-none" />
           ),
         )}
       </div>

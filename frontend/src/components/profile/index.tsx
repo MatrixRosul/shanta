@@ -3,6 +3,7 @@ import type { GamePlayer, GameSummary, ModeType } from '../../protocol'
 import { fmtScore, fmtWhen, plural } from '../../lib/format'
 import { navigate } from '../../lib/router'
 import { Avatar } from '../ui/Avatar'
+import { avatarKey } from '../../lib/avatar'
 import { CountUp } from '../ui/CountUp'
 import { MODES, ModeIcon } from '../modes'
 
@@ -62,8 +63,6 @@ export function PlayerChip({ p, avatarId }: { p: GamePlayer; avatarId: string })
   )
 }
 
-export const avatarIdOf = (g: { id: string }, p: GamePlayer) => p.user_id ?? `${g.id}:${p.seat}`
-
 export function GameRow({ g, index = 0 }: { g: GameSummary; index?: number }) {
   const win = g.my_place === 1
   return (
@@ -81,7 +80,7 @@ export function GameRow({ g, index = 0 }: { g: GameSummary; index?: number }) {
         <div className="min-w-0 flex-1">
           <div className={`font-display text-[17px] font-extrabold leading-tight ${win ? 'text-accent' : 'text-fg'}`}>
             {placeLabel(g.my_place)}
-            <span className="ml-1.5 text-xs font-semibold text-fg/40">з {g.players_count}</span>
+            <span className="ml-1.5 text-xs font-semibold text-fg/60">з {g.players_count}</span>
           </div>
           <div className="mt-0.5 truncate text-xs text-fg-muted">
             {fmtWhen(g.finished_at)} · {g.deals_total} {plural(g.deals_total, 'роздача', 'роздачі', 'роздач')}
@@ -89,18 +88,18 @@ export function GameRow({ g, index = 0 }: { g: GameSummary; index?: number }) {
         </div>
         <div className="text-right">
           <div className={`font-display text-xl font-black tabular ${g.my_score < 0 ? 'text-loss' : 'text-fg'}`}>{fmtScore(g.my_score)}</div>
-          <div className="text-[10px] uppercase tracking-wider text-fg/40">очок</div>
+          <div className="text-[11px] uppercase tracking-wider text-fg/60">очок</div>
         </div>
       </div>
       <div className="mt-2.5 flex items-center justify-between gap-2">
         <ModeIcons modes={g.modes} size={15} />
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="text-fg/30" aria-hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="text-fg/40" aria-hidden>
           <path d="m9 6 6 6-6 6" />
         </svg>
       </div>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         {g.players.map((p) => (
-          <PlayerChip key={p.seat} p={p} avatarId={avatarIdOf(g, p)} />
+          <PlayerChip key={p.seat} p={p} avatarId={avatarKey(p)} />
         ))}
       </div>
     </motion.button>
@@ -127,9 +126,9 @@ export function StatCard({
       initial={{ opacity: 0, y: 10, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ delay, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-      className="glass rounded-[20px] px-3.5 py-3"
+      className="glass flex min-h-[92px] flex-col rounded-[20px] px-3.5 py-3"
     >
-      <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-fg/45">{label}</div>
+      <div className="truncate text-xs font-semibold uppercase tracking-[0.1em] text-fg/60" title={label}>{label}</div>
       <div className={`mt-1 font-display text-[26px] font-black leading-none tabular ${accent ? 'text-accent' : 'text-fg'}`}>
         {value == null ? '—' : decimals ? <CountUpDec value={value} delay={delay + 0.1} /> : <CountUp value={value} delay={delay + 0.1} />}
       </div>

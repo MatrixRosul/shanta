@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { getBackend, type Connection, type ConnectionStatus } from '../api'
 import type { CardCode, ClientMessage, RoomState, ServerMessage } from '../protocol'
 import { clearSession, type StoredSession } from '../lib/session'
+import { syncServerClock } from '../lib/clock'
 
 export interface Toast {
   id: number
@@ -51,6 +52,8 @@ interface GameStore {
 let conn: Connection | null = null
 let connGen = 0
 let seq = 1
+/** Auto-dismiss timers per toast id (cleared on manual dismiss). */
+const toastTimers = new Map<number, ReturnType<typeof setTimeout>>()
 
 export const useGame = create<GameStore>((set, get) => ({
   code: null,
@@ -98,21 +101,39 @@ export const useGame = create<GameStore>((set, get) => ({
 
   toast(text, kind = 'error') {
     const id = seq++
+    const dropped = get().toasts.slice(0, -2)
+    for (const t of dropped) clearToastTimer(t.id)
     set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, kind }] }))
-    setTimeout(() => get().dismissToast(id), kind === 'error' ? 4200 : 2600)
+    toastTimers.set(
+      id,
+      setTimeout(() => get().dismissToast(id), kind === 'error' ? 4200 : 2600),
+    )
   },
-  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  dismissToast: (id) => {
+    clearToastTimer(id)
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
+  },
   dropReaction: (id) => set((s) => ({ reactions: s.reactions.filter((r) => r.id !== id) })),
   select: (card) => set({ selected: card }),
   setPlayOrigin: (o) => set({ playOrigin: o }),
 }))
 
+function clearToastTimer(id: number) {
+  const t = toastTimers.get(id)
+  if (t !== undefined) clearTimeout(t)
+  toastTimers.delete(id)
+}
+
 function handleMessage(msg: ServerMessage) {
   const s = useGame.getState()
   switch (msg.type) {
     case 'state': {
+      syncServerClock(msg.state.server_now)
+      const wire = msg.state
+      // A state without my seat is not addressed to a player — nothing to render.
+      if (wire.me === null) break
       const prev = s.room
-      const next = msg.state
+      const next: RoomState = { ...wire, me: wire.me }
       let dealSeq = s.dealSeq
       let dealStartedAt = s.dealStartedAt
       if (prev && next.game) {

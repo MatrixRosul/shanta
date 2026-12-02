@@ -12,9 +12,12 @@ import { PlayingCard } from '../components/cards/PlayingCard'
 import { Lobby } from './Lobby'
 import { GameScreen } from './Game'
 import { FinalScreen } from './Final'
+import { GameSkeleton } from '../components/table/TableSkeleton'
 
 export function RoomScreen({ code }: { code: string }) {
   const [session, setSession] = useState<StoredSession | null>(() => loadSession(code))
+  // We had a seat here before → a 404 means the room expired, not a mistyped code.
+  const [known] = useState(() => session != null)
   const connect = useGame((s) => s.connect)
   const disconnect = useGame((s) => s.disconnect)
   const fatal = useGame((s) => s.fatal)
@@ -38,26 +41,14 @@ export function RoomScreen({ code }: { code: string }) {
     }
   }, [fatal, toast])
 
-  if (!session) return <JoinForm code={code} onJoined={setSession} />
-  if (!room) return <Splash />
+  if (!session) return <JoinForm code={code} known={known} onJoined={setSession} />
+  if (!room) return <GameSkeleton />
   if (room.status === 'lobby' || !room.game) return <Lobby room={room} />
   if (room.status === 'finished' || room.game.phase === 'finished') return <FinalScreen room={room} />
   return <GameScreen room={room} />
 }
 
-function Splash() {
-  return (
-    <div className="felt grid h-dvh-safe place-items-center">
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }}>
-        <motion.div animate={{ opacity: [0.5, 1, 0.5] }} transition={{ repeat: Infinity, duration: 1.8 }}>
-          <Logo size={44} />
-        </motion.div>
-      </motion.div>
-    </div>
-  )
-}
-
-function JoinForm({ code, onJoined }: { code: string; onJoined: (s: StoredSession) => void }) {
+function JoinForm({ code, known, onJoined }: { code: string; known: boolean; onJoined: (s: StoredSession) => void }) {
   const user = useAuth((s) => s.user)
   const [busy, setBusy] = useState(false)
   const [info, setInfo] = useState<null | { status: string; player_count: number }>(null)
@@ -101,7 +92,7 @@ function JoinForm({ code, onJoined }: { code: string; onJoined: (s: StoredSessio
     void join()
   }, [join, missing])
 
-  if (missing) return <RoomGone code={code} />
+  if (missing) return <RoomGone code={code} known={known} />
 
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
@@ -110,9 +101,9 @@ function JoinForm({ code, onJoined }: { code: string; onJoined: (s: StoredSessio
         <Logo size={48} />
         <div className="glass mt-8 rounded-panel p-5">
           <div className="mb-5 text-center">
-            <div className="text-xs uppercase tracking-[0.2em] text-fg/45">Запрошення до гри</div>
+            <div className="text-xs uppercase tracking-[0.2em] text-fg/60">Запрошення до гри</div>
             <div className="mt-1 font-display font-black tabular text-3xl tracking-[0.3em] text-accent-hi">{code}</div>
-            <div className="mt-1 min-h-5 text-sm text-fg/50">
+            <div className="mt-1 min-h-5 text-sm text-fg-muted">
               {error
                   ? <span className="text-loss">{error}</span>
                   : busy
@@ -136,8 +127,11 @@ function JoinForm({ code, onJoined }: { code: string; onJoined: (s: StoredSessio
   )
 }
 
-/** The room is gone (expired after 6 h idle, everyone left, or the server restarted). */
-function RoomGone({ code }: { code: string }) {
+/**
+ * 404 for the room. `known` (we had a seat here) → it expired / the server restarted;
+ * otherwise most likely a mistyped or stale invite code.
+ */
+function RoomGone({ code, known }: { code: string; known: boolean }) {
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
       <div className="mx-auto flex min-h-dvh-safe max-w-md flex-col items-center justify-center px-5 py-[calc(env(safe-area-inset-top)+24px)] text-center">
@@ -162,9 +156,20 @@ function RoomGone({ code }: { code: string }) {
           ))}
         </motion.div>
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="glass w-full rounded-panel p-6">
-          <div className="font-display tabular text-sm font-black tracking-[0.3em] text-fg/40 line-through decoration-accent/50">{code}</div>
-          <h1 className="mt-2 font-display text-2xl font-black text-fg">Цієї гри вже немає</h1>
-          <p className="mt-2 text-sm leading-relaxed text-fg-muted">Кімнати живуть 6 год без активності. Завершені партії зберігаються у твоєму профілі.</p>
+          <div className="inline-flex items-center gap-2 rounded-full bg-night/35 px-3.5 py-1.5">
+            <span className="text-xs text-fg-muted">код</span>
+            <span
+              className={`font-display text-lg font-black tabular tracking-[0.25em] text-fg/85 ${known ? 'line-through decoration-loss/80 decoration-2' : ''}`}
+            >
+              {code}
+            </span>
+          </div>
+          <h1 className="mt-3 font-display text-2xl font-black text-fg">{known ? 'Цієї гри вже немає' : 'Кімнату не знайдено'}</h1>
+          <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+            {known
+              ? 'Кімната закрилася: вона живе 6 год без активності. Якщо партію дограли — вона є у твоєму профілі.'
+              : 'Перевір код — можливо, в ньому помилка. Або попроси друзів надіслати нове посилання: кімнати закриваються через 6 год без активності.'}
+          </p>
           <Button type="button" variant="primary" size="lg" className="mt-5 w-full" onClick={() => navigate('/', true)}>
             На головну
           </Button>

@@ -35,6 +35,7 @@ class Rank(IntEnum):
 
 
 _RANK_BY_LABEL = {r.label: r for r in Rank}
+_SUIT_CODES = {s.value for s in Suit}
 
 
 @dataclass(frozen=True, order=True)
@@ -55,7 +56,12 @@ class Card:
 
     @classmethod
     def parse(cls, code: str) -> Card:
+        """Parse '7S' / '10d' / ' AH '. Raises ValueError on anything else (never IndexError/KeyError)."""
+        if not isinstance(code, str):
+            raise ValueError("Некоректна карта")
         code = code.strip().upper()
+        if len(code) < 2 or len(code) > 3 or code[-1] not in _SUIT_CODES or code[:-1] not in _RANK_BY_LABEL:
+            raise ValueError("Некоректна карта")
         return cls(Suit(code[-1]), _RANK_BY_LABEL[code[:-1]])
 
 

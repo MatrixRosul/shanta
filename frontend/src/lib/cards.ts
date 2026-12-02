@@ -17,7 +17,6 @@ export function parseCard(code: CardCode): ParsedCard {
 }
 
 export const isRed = (s: Suit) => s === 'H' || s === 'D'
-export const isSevenOfSpades = (code: CardCode) => code === '7S'
 
 /** Ukrainian deck indices: В(алет), Д(ама), К(ороль), Т(уз). */
 export const RANK_LABEL: Record<Rank, string> = {

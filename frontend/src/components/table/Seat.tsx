@@ -6,6 +6,7 @@ import { CardBack } from '../cards/CardBack'
 import { BidBadge } from './BidBadge'
 import { TurnRing } from './TurnRing'
 import { TakenPile } from './TakenPile'
+import { avatarKey } from '../../lib/avatar'
 
 interface Props {
   player: PlayerInfo | undefined
@@ -54,7 +55,7 @@ export function FirstBadge() {
   return (
     <span
       title="Перший у роздачі"
-      className="absolute -left-1.5 -top-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-accent text-[10px] font-black text-accent-fg shadow ring-2 ring-dusk"
+      className="absolute -left-1.5 -top-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-accent text-[11px] font-black text-accent-fg shadow ring-2 ring-dusk"
     >
       1
     </span>
@@ -68,16 +69,16 @@ export function Seat({ player, seat, avatar, active, deadline, totalSeconds, has
     <>
       <div
         className={`mt-1.5 max-w-full truncate text-center font-medium leading-tight ${compact ? 'text-[12px]' : 'text-sm'} ${
-          active ? 'text-accent-hi' : offline ? 'text-fg/40' : 'text-fg/85'
+          active ? 'text-accent-hi' : offline ? 'text-fg/60' : 'text-fg/90'
         }`}
       >
         {name}
       </div>
       <div className="mt-1 flex items-center gap-1">
         <BidBadge bid={seat.bid} taken={seat.taken} hasBids={hasBids} />
-        <span className={`tabular text-fg-muted ${compact ? 'text-[11px]' : 'text-xs'}`}>{fmtScore(seat.score)}</span>
+        <span className={`tabular text-fg-muted ${compact ? 'text-[12px]' : 'text-xs'}`}>{fmtScore(seat.score)}</span>
       </div>
-      {offline && <div className="mt-0.5 text-[10px] uppercase tracking-wider text-loss/80">офлайн</div>}
+      {offline && <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider text-loss">офлайн</div>}
     </>
   )
   return (
@@ -85,13 +86,13 @@ export function Seat({ player, seat, avatar, active, deadline, totalSeconds, has
       <div className="relative" style={{ width: avatar, height: avatar }}>
         {fan && showCards && seat.card_count > 0 && <MiniFan count={seat.card_count} w={Math.round(avatar * 0.38)} />}
         <div className="relative">
-          <Avatar id={player?.user_id ?? seat.player_id} name={name} size={avatar} bot={player?.is_bot} dim={offline} />
+          <Avatar id={avatarKey(player, seat.player_id)} name={name} size={avatar} bot={player?.is_bot} dim={offline} />
           <TurnRing size={avatar} active={active} deadline={deadline} totalSeconds={totalSeconds} />
         </div>
         {isFirst && <FirstBadge />}
         <TakenPile count={seat.taken} w={Math.round(avatar * 0.36)} side={pileSide} seed={seat.player_id} />
         {showCards && seat.card_count > 0 && (
-          <span className="absolute -right-2 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-dusk px-1 text-[10px] font-semibold text-fg/80 ring-1 ring-accent/30 tabular">
+          <span className="absolute -right-2 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-dusk px-1 text-[11px] font-semibold text-fg ring-1 ring-accent/30 tabular">
             {seat.card_count}
           </span>
         )}

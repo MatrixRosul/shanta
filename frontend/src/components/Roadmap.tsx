@@ -199,8 +199,10 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
           <span className="relative">{label}</span>
           {done && z.h > 16 && (
             <span
-              className="absolute -right-[4px] -top-[4px] grid place-items-center rounded-full"
+              className="absolute -top-[4px] grid place-items-center rounded-full"
               style={{
+                // Stay inside the gap so the badge never covers the neighbouring chip.
+                right: -Math.max(1, z.gap - 1),
                 width: z.h > 20 ? 11 : 9,
                 height: z.h > 20 ? 11 : 9,
                 background: pts == null ? 'var(--color-fg-muted)' : pts > 0 ? 'var(--color-win)' : pts < 0 ? 'var(--color-loss)' : 'var(--color-fg-muted)',
@@ -217,20 +219,39 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
     )
   }
 
-  // A divider never ends a line: glue it to the next unit.
-  const glued: (Unit | { kind: 'glue'; a: Unit; b: Unit; key: string })[] = []
+  // Units glued into one no-wrap group. A divider never ends a line (glued to the next unit).
+  // Wrapping variants also keep a short extra-mode group (Б Б Б / Т Т …) on one line, and never
+  // leave a lone chip at the end of a group or of the whole roadmap.
+  type Glue = { kind: 'glue'; items: Unit[]; key: string }
+  const glued: (Unit | Glue)[] = []
+  const glue = (items: Unit[]) => (items.length === 1 ? items[0] : ({ kind: 'glue', items, key: `g:${items[0].key}` } as Glue))
   for (let i = 0; i < units.length; i++) {
     const u = units[i]
-    if (u.kind === 'divider' && units[i + 1]) {
-      glued.push({ kind: 'glue', a: u, b: units[i + 1], key: `g:${u.key}` })
+    if (u.kind !== 'divider' || !units[i + 1]) {
+      glued.push(u)
+      continue
+    }
+    if (scrolls || u.mode === 'standard') {
+      glued.push(glue([u, units[i + 1]]))
       i++
-    } else glued.push(u)
+      continue
+    }
+    let j = i + 1
+    while (j < units.length && units[j].kind !== 'divider') j++
+    const body = units.slice(i + 1, j)
+    if (body.length <= 8) glued.push(glue([u, ...body]))
+    else {
+      glued.push(glue([u, ...body.slice(0, 2)]))
+      glued.push(...body.slice(2, -2))
+      glued.push(glue(body.slice(-2)))
+    }
+    i = j - 1
   }
   // No widows: the last unit never sits alone on a new line.
   if (!scrolls && glued.length > 2) {
     const last = glued[glued.length - 1]
     const prev = glued[glued.length - 2]
-    if (last.kind !== 'glue' && prev.kind !== 'glue') glued.splice(-2, 2, { kind: 'glue', a: prev, b: last, key: `w:${last.key}` })
+    if (last.kind !== 'glue' && prev.kind !== 'glue') glued.splice(-2, 2, glue([prev, last]))
   }
 
   const body = (
@@ -244,8 +265,7 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
             if (g.kind === 'glue')
               return (
                 <motion.div key={g.key} layout={layout} transition={spring} className="flex shrink-0 items-end" style={{ columnGap: z.gap }}>
-                  {renderUnit(g.a)}
-                  {renderUnit(g.b)}
+                  {g.items.map(renderUnit)}
                 </motion.div>
               )
             return renderUnit(g)

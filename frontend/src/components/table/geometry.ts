@@ -84,23 +84,30 @@ export function computeGeometry(W: number, H: number, n: number, s: Sizes, botto
   const seatHalfH = s.landscape ? (s.avatar + 58) / 2 : s.compact ? (s.avatar + 62) / 2 : (s.avatar + 76 * s.ui) / 2
   const cx = W / 2
   const cy = H / 2
-  const rx = Math.max(60, Math.min(W / 2 - seatHalfW - 4, H * 0.95))
+  // Landscape phones: the table is short and wide — seats go out to the screen edges so the bid dock
+  // (centred at the bottom of the table) fits between the side seats.
+  const rx = Math.max(60, s.landscape ? W / 2 - seatHalfW - 4 : Math.min(W / 2 - seatHalfW - 4, H * 0.95))
   const ry = Math.max(40, H / 2 - seatHalfH - 2)
 
+  // Clearance above the top seat for its card fan + card-count badge (they hang above the avatar),
+  // so nothing slides under the roadmap strip.
+  const fanH = s.landscape ? 0 : s.avatar * 0.4
+  const topPad = s.landscape ? 6 : fanH + 10
   const seatH = Math.max(H * 0.55, H - bottomInset)
-  const seatCy = seatH / 2
-  const seatRy = Math.max(40, seatH / 2 - seatHalfH - 2)
+  const seatCy = (topPad + seatH) / 2
+  const seatRy = Math.max(40, (seatH - topPad) / 2 - seatHalfH - 2)
 
   const phone = W < 600 && !s.landscape
   const deckH = s.deckW * 1.4
   const deckTop = W < 600 || s.landscape
   const deck: Point = deckTop
     ? { x: 14 + s.deckW / 2 + 4, y: 12 + deckH / 2 }
-    : { x: cx - Math.min(rx * 0.58, W / 2 - 80), y: cy - s.deckW * 0.2 }
+    : // Tablet / desktop: lower-left inside the rim — opponents only ever sit on the upper half, so the stock
+      // never crowds a seat or the trick, whatever the player count.
+      { x: cx - Math.min(rx * 0.56, W / 2 - 80), y: Math.min(H - deckH / 2 - 30, cy + ry * 0.42) }
   // Deck + "тримає …" caption in the top-left corner: seats must stay clear of it.
   const deckRight = deck.x + s.deckW / 2 + 6
   const deckBottom = deck.y + deckH / 2 + 18
-  const fanH = s.landscape ? 0 : s.avatar * 0.4
 
   // Opponents on the ellipse, then nudged so none overlaps the deck or another seat (narrow phones, 5–6 players).
   const seats: Point[] = [{ x: cx, y: H + 34 }]

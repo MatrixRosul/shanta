@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+import app.auth as auth
 import app.rooms as rooms
 
 
@@ -9,6 +10,7 @@ def fast(monkeypatch):
     monkeypatch.setattr(rooms, "TRICK_PAUSE", 0.001)
     monkeypatch.setattr(rooms, "DEAL_PAUSE", 0.001)
     monkeypatch.setattr(rooms, "BOT_DELAY", (0.001, 0.002))
+    auth.reset_limits()  # rate-limit state is process-global; every test starts clean
 
 
 @pytest.fixture

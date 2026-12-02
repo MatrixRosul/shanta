@@ -18,8 +18,9 @@ function Row({ a, b }: { a: ReactNode; b: ReactNode }) {
 
 function M({ m }: { m: ModeType }) {
   return (
-    <span className="inline-flex items-center gap-2">
-      <span style={{ color: MODES[m].tint }}>
+    // Plain inline text (not inline-flex) so the row's baseline is the label's text baseline.
+    <span className="whitespace-nowrap">
+      <span className="mr-2 inline-block align-[-4px]" style={{ color: MODES[m].tint }} aria-hidden>
         <ModeIcon mode={m} size={18} />
       </span>
       {MODES[m].label}
@@ -38,12 +39,12 @@ export function RulesContent() {
       </p>
 
       <H>Режими</H>
-      <Row a={<M m="standard" />} b="1 → X → 1 карт" />
+      <Row a={<M m="standard" />} b="1 → X → 1 карта" />
       <Row a={<M m="no_trump" />} b="X карт, без козиря" />
       <Row a={<M m="plus" />} b="без замовлень" />
       <Row a={<M m="minus" />} b="без замовлень" />
       <Row a={<M m="dark" />} b="замовлення наосліп" />
-      <p className="mt-1 text-xs text-fg/45">X = 36 / кількість гравців (2 → 18, 3 → 12, 4 → 9, 5 → 7, 6 → 6).</p>
+      <p className="mt-1 text-xs text-fg-muted">X = 36 / кількість гравців (2 → 18, 3 → 12, 4 → 9, 5 → 7, 6 → 6).</p>
 
       <H>Замовлення</H>
       <p>
@@ -91,14 +92,14 @@ export function RulesContent() {
       <H>Очки</H>
       <div className="grid gap-x-6 sm:grid-cols-2">
         <div>
-          <div className="mb-1 text-xs uppercase tracking-wider text-fg/40">Стандарт / Безкозирка</div>
+          <div className="mb-1 text-xs uppercase tracking-wider text-fg-muted">Стандарт / Безкозирка</div>
           <Row a="0 і взяв 0" b="+5" />
           <Row a="Взяв рівно b" b="+10 × b" />
           <Row a="Недобір" b="−10 × (b − t)" />
           <Row a="Перебір" b="+t" />
         </div>
         <div>
-          <div className="mb-1 mt-3 text-xs uppercase tracking-wider text-fg/40 sm:mt-0">Інші режими</div>
+          <div className="mb-1 mt-3 text-xs uppercase tracking-wider text-fg-muted sm:mt-0">Інші режими</div>
           <Row a={<M m="plus" />} b="+10 за взятку, 0 → −50" />
           <Row a={<M m="minus" />} b="−10 за взятку, 0 → +50" />
           <Row a={<M m="dark" />} b="як Стандарт × множник" />

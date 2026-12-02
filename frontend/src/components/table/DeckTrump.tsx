@@ -84,7 +84,7 @@ export function DeckTrump({ w, mode, stock, trumpCard, trumpHidden, shuffledIn, 
       )}
 
       {shuffledIn && trumpCard && (
-        <div className="absolute -bottom-4 left-0 whitespace-nowrap text-[10px] text-fg-muted" title="Козир показали й замішали в колоду — у кого він, невідомо">
+        <div className="absolute -bottom-4 left-0 whitespace-nowrap text-[11px] text-fg-muted" title="Козир показали й замішали в колоду — у кого він, невідомо">
           замішано в колоду
         </div>
       )}

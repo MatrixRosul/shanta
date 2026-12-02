@@ -34,4 +34,4 @@ function range(a: number, b: number) {
 
 /** K — deals in each extra mode. */
 export const extraDeals = (config: Pick<MatchConfig, 'extra_mode_deals'>, players: number) =>
-  config.extra_mode_deals === 'per_player' ? Math.max(2, players) : config.extra_mode_deals
+  config.extra_mode_deals === 'per_player' ? players : config.extra_mode_deals

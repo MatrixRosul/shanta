@@ -6,6 +6,7 @@ import { signed } from '../lib/format'
 import { Avatar } from './ui/Avatar'
 import { MODES, ModeIcon } from './modes'
 import { Roadmap } from './Roadmap'
+import { avatarKey } from '../lib/avatar'
 
 interface Props {
   game: GameView
@@ -27,7 +28,8 @@ export function Scoreboard({ game, players, me }: Props) {
   const nameOf = (seat: number) => players.find((p) => p.seat === seat)?.name ?? `#${seat + 1}`
   const columns: ScoreColumn[] = game.seats.map((s) => ({
     seat: s.seat,
-    id: players.find((p) => p.seat === s.seat)?.user_id ?? s.player_id,
+    id: avatarKey(players.find((p) => p.seat === s.seat), s.player_id),
+    bot: players.find((p) => p.seat === s.seat)?.is_bot,
     name: nameOf(s.seat),
     score: s.score,
     me: s.player_id === me,
@@ -62,7 +64,7 @@ export function ScoreTable({ columns, history }: { columns: ScoreColumn[]; histo
         <table className="w-full min-w-max border-separate border-spacing-0 text-sm tabular">
           <thead>
             <tr>
-              <th className="sticky left-0 z-10 bg-surface pb-3 pr-3 text-left text-[11px] font-medium uppercase tracking-wider text-fg/40">
+              <th className="sticky left-0 z-10 bg-[rgb(38_40_74/0.94)] pb-3 pl-1 pr-4 text-left align-bottom text-[11px] font-semibold uppercase tracking-wider text-fg/60">
                 Роздача
               </th>
               {seats.map((s) => (
@@ -80,16 +82,16 @@ export function ScoreTable({ columns, history }: { columns: ScoreColumn[]; histo
           <tbody>
             {history.length === 0 && (
               <tr>
-                <td colSpan={seats.length + 1} className="py-8 text-center text-fg/40">
+                <td colSpan={seats.length + 1} className="py-8 text-center text-fg-muted">
                   Ще не зіграно жодної роздачі
                 </td>
               </tr>
             )}
             {history.map((h) => (
               <tr key={h.deal_index} className="group">
-                <td className="sticky left-0 z-10 border-t border-line/5 bg-surface py-2 pr-3">
-                  <div className="flex items-center gap-1.5 whitespace-nowrap">
-                    <span className="w-5 text-right text-fg/35">{h.deal_index + 1}</span>
+                <td className="sticky left-0 z-10 border-t border-line/5 bg-[rgb(38_40_74/0.94)] py-2 pl-1 pr-4">
+                  <div className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="w-5 text-right text-fg/60">{h.deal_index + 1}</span>
                     <span
                       className="grid h-6 w-6 place-items-center rounded-md"
                       style={{
@@ -100,7 +102,7 @@ export function ScoreTable({ columns, history }: { columns: ScoreColumn[]; histo
                     >
                       <ModeIcon mode={h.mode} size={16} title={MODE_NAME[h.mode]} />
                     </span>
-                    <span className="text-xs text-fg/50">{h.hand_size}</span>
+                    <span className="min-w-4 text-xs text-fg-muted" title="Карт у роздачі">{h.hand_size}</span>
                     {h.trump && <SuitIcon suit={h.trump} size={11} onDark />}
                   </div>
                 </td>
@@ -114,7 +116,7 @@ export function ScoreTable({ columns, history }: { columns: ScoreColumn[]; histo
                       >
                         {signed(r.points)}
                       </div>
-                      <div className="text-[10px] text-fg/40">
+                      <div className="text-[11px] text-fg/60">
                         {modeHasBids(h.mode) ? `${r.taken}/${r.bid ?? '–'}` : `${r.taken}`} · {fmtScore(r.total)}
                       </div>
                     </td>
@@ -125,7 +127,7 @@ export function ScoreTable({ columns, history }: { columns: ScoreColumn[]; histo
           </tbody>
           <tfoot>
             <tr>
-              <td className="sticky left-0 z-10 bg-surface pt-3 pr-3 text-[11px] font-medium uppercase tracking-wider text-accent-hi/70">
+              <td className="sticky left-0 z-10 bg-[rgb(38_40_74/0.94)] pt-3 pl-1 pr-4 text-[11px] font-semibold uppercase tracking-wider text-accent-hi">
                 Разом
               </td>
               {seats.map((s) => (

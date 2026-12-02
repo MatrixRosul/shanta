@@ -24,7 +24,7 @@ export interface PlayerInfo {
   is_bot: boolean
   connected: boolean
   /** v2: account id; null for bots. */
-  user_id?: string | null
+  user_id: string | null
 }
 
 export interface SeatView {
@@ -83,7 +83,7 @@ export interface GameView {
   seats: SeatView[]
   trick: TrickEntry[]
   /** Only for the viewer: their own most recent taken trick in this deal (rules §6.1.6); reset every deal. */
-  my_last_trick?: TrickEntry[] | null
+  my_last_trick: TrickEntry[] | null
   trick_winner_seat: number | null
   allowed_bids: number[] | null
   legal_plays: LegalPlay[] | null
@@ -93,12 +93,21 @@ export interface GameView {
 
 export interface RoomState {
   code: string
+  /** My player id. On the wire it may be null (`RoomStateWire`); the store never keeps such a state. */
   me: string
   host_id: string
   status: RoomStatus
   config: MatchConfig
   players: PlayerInfo[]
   game: GameView | null
+  /** Server wall clock (unix ms) when this state was sent — used to correct clock skew for
+   *  `turn_deadline`. Optional: older servers / the mock may omit it. */
+  server_now?: number
+}
+
+/** RoomState exactly as the server sends it: `me` is null for a viewer without a seat. */
+export interface RoomStateWire extends Omit<RoomState, 'me'> {
+  me: string | null
 }
 
 // ---- REST ----
@@ -207,7 +216,7 @@ export type ClientMessage =
   | { type: 'back_to_lobby' }
 
 export type ServerMessage =
-  | { type: 'state'; state: RoomState }
+  | { type: 'state'; state: RoomStateWire }
   | { type: 'reaction'; player_id: string; sticker: string }
   | { type: 'error'; message: string }
 

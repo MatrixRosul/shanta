@@ -77,7 +77,7 @@ export function TakenPile({
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.4, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 500, damping: 20, delay: BUMP_DELAY }}
-            className="mx-0.5 mb-0.5 rounded-full bg-dusk px-1 text-[10px] font-extrabold leading-[14px] text-accent-hi ring-1 ring-accent/30 tabular"
+            className="mx-0.5 mb-0.5 rounded-full bg-dusk px-1 text-[11px] font-extrabold leading-[15px] text-accent-hi ring-1 ring-accent/30 tabular"
           >
             +{extra}
           </motion.span>

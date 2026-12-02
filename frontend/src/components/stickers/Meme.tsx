@@ -36,7 +36,7 @@ export function MemeCard({
           style={{ width: size, height: size, filter: 'drop-shadow(0 5px 10px rgb(10 10 40 / .45))' }}
         />
       ) : placeholder ? (
-        <div className="animate-pulse rounded-[18%] bg-haze/10" style={{ width: size * 0.92, height: size * 0.92, margin: size * 0.04 }} />
+        <div className="animate-pulse motion-reduce:animate-none rounded-[18%] bg-haze/10" style={{ width: size * 0.92, height: size * 0.92, margin: size * 0.04 }} />
       ) : null}
       <div
         className="relative z-10 max-w-full rounded-[12px] px-2 py-[3px] text-center font-display font-black leading-[1.15]"
@@ -76,6 +76,6 @@ export function MemeThumb({ id, size }: { id: string; size: number }) {
       style={{ width: size, height: size, filter: 'drop-shadow(0 3px 6px rgb(10 10 40 / .4))' }}
     />
   ) : (
-    <div className="animate-pulse rounded-[18%] bg-haze/10" style={{ width: size * 0.92, height: size * 0.92, margin: size * 0.04 }} />
+    <div className="animate-pulse motion-reduce:animate-none rounded-[18%] bg-haze/10" style={{ width: size * 0.92, height: size * 0.92, margin: size * 0.04 }} />
   )
 }

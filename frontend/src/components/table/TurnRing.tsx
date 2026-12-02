@@ -2,6 +2,7 @@ import { animate, motion, useMotionValue, useTransform } from 'motion/react'
 import { useEffect } from 'react'
 import { useReducedMotion } from 'motion/react'
 import type { Urgency } from '../../lib/turnAttention'
+import { msUntil } from '../../lib/clock'
 
 interface Props {
   size: number
@@ -37,7 +38,7 @@ export function TurnRing({ size, active, deadline, totalSeconds, urgency }: Prop
       return
     }
     const total = totalSeconds * 1000
-    const remaining = Math.max(0, deadline - Date.now())
+    const remaining = msUntil(deadline)
     progress.set(Math.min(1, remaining / total))
     const ctl = animate(progress, 0, { duration: remaining / 1000, ease: 'linear' })
     return () => ctl.stop()

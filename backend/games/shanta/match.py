@@ -67,31 +67,41 @@ class MatchConfig:
 
     @classmethod
     def from_dict(cls, d: dict) -> MatchConfig:
+        if not isinstance(d, dict):
+            raise GameError("Некоректні налаштування гри")
+
+        def strict_int(key: str, default: int, msg: str) -> int:
+            v = d.get(key, default)
+            if isinstance(v, bool) or not isinstance(v, int):  # bool is an int subclass; floats/strings rejected
+                raise GameError(msg)
+            return v
+
+        raw_modes = d.get("modes", [m.value for m in ModeType])
+        if not isinstance(raw_modes, list) or not all(isinstance(m, str) for m in raw_modes):
+            raise GameError("Невідомий режим гри")
         try:
-            modes = [ModeType(m) for m in d.get("modes", [m.value for m in ModeType])]
+            modes = [ModeType(m) for m in raw_modes]
         except ValueError as e:
-            raise GameError(f"Unknown mode: {e}") from e
+            raise GameError("Невідомий режим гри") from e
         if not modes:
-            raise GameError("At least one mode is required")
+            raise GameError("Потрібен хоча б один режим")
         if len(set(modes)) != len(modes):
-            raise GameError("Modes must be unique")
+            raise GameError("Режими не повинні повторюватися")
         repeats = d.get("max_deal_repeats", "per_player")
         if repeats not in ("once", "per_player"):
-            raise GameError("max_deal_repeats must be 'once' or 'per_player'")
+            raise GameError("Повтори роздачі: «once» або «per_player»")
+        extra_msg = "Роздач у додаткових режимах: 1–12 або «per_player»"
         extra = d.get("extra_mode_deals", "per_player")
         if extra != "per_player":
-            try:
-                extra = int(extra)
-            except (TypeError, ValueError) as e:
-                raise GameError("extra_mode_deals must be 1..12 or 'per_player'") from e
-        mult = int(d.get("dark_multiplier", 2))
-        secs = int(d.get("turn_seconds", 45))
+            extra = strict_int("extra_mode_deals", 0, extra_msg)
+        mult = strict_int("dark_multiplier", 2, "Множник Тьомки: ціле число 1–10")
+        secs = strict_int("turn_seconds", 45, "Таймер ходу: 0 (вимкнено) або 5–600 секунд")
         if extra != "per_player" and not 1 <= extra <= 12:
-            raise GameError("extra_mode_deals must be 1..12 or 'per_player'")
+            raise GameError(extra_msg)
         if not 1 <= mult <= 10:
-            raise GameError("dark_multiplier must be 1..10")
+            raise GameError("Множник Тьомки: ціле число 1–10")
         if not (secs == 0 or 5 <= secs <= 600):
-            raise GameError("turn_seconds must be 0 (off) or 5..600")
+            raise GameError("Таймер ходу: 0 (вимкнено) або 5–600 секунд")
         return cls(modes, repeats, extra, mult, secs)
 
     def to_dict(self) -> dict:
@@ -193,6 +203,9 @@ class ShantaMatch:
         self.bids: list[int | None] = [None] * self.n
         self.taken = [0] * self.n
         self.trick: list[Play] = []
+        # every play of this deal in order (public info: all cards are shown on the table);
+        # trick k = deal_plays[k*n:(k+1)*n]. Read-only helper for bots / AI observations.
+        self.deal_plays: list[Play] = []
         self.trick_winner_seat: int | None = None
         self.last_trick = []
         # rules §6.1.6: each player may peek at their own most recent trick (this deal only)
@@ -242,6 +255,7 @@ class ShantaMatch:
             raise GameError(str(e)) from e
         self.hands[seat].remove(card)
         self.trick.append(play)
+        self.deal_plays.append(play)
         if len(self.trick) < self.n:
             self.turn = (seat + 1) % self.n
             return
@@ -311,9 +325,16 @@ class ShantaMatch:
         options = self.legal_plays(seat)
         if options is None:
             return
+        # rules §9: lowest non-trump card; a trump only if nothing else is legal; 7♠ only as a last resort
         regular = [p for p in options if not p.is_seven]
-        if regular:
-            p = min(regular, key=lambda p: p.card.rank)
+        plain = [p for p in regular if p.card.suit != self.trump]
+        if plain or regular:
+            p = min(plain or regular, key=lambda p: p.card.rank)
+        elif not self.trick:  # leading with only 7♠: «Старший козир» if there is a trump, else «Старша ♥»
+            p = next(
+                (p for p in options if p.seven_mode is SevenMode.LEAD_HIGH_TRUMP),
+                None,
+            ) or next(p for p in options if p.seven_mode is SevenMode.LEAD_HIGH_SUIT and p.declared_suit is Suit.HEARTS)
         else:
             p = next(p for p in options if p.seven_mode in (SevenMode.DUMP, SevenMode.LEAD_LOW_SUIT))
         self.play(seat, p.card, p.seven_mode, p.declared_suit)

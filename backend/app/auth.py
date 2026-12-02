@@ -7,7 +7,10 @@ import hashlib
 import re
 import secrets
 import time
+import unicodedata
+from decimal import ROUND_HALF_UP, Decimal
 from collections import defaultdict, deque
+from datetime import UTC, timedelta
 from typing import Annotated
 
 from argon2 import PasswordHasher
@@ -18,15 +21,23 @@ from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import AuthSession, GamePlayer, User, get_session
+from app.db import AuthSession, GamePlayer, User, get_session, utcnow
 
 router = APIRouter(prefix="/api")
 _hasher = PasswordHasher()
 
 USERNAME_RE = re.compile(r"^[\w.\-]{3,20}$")
 LOGIN_WINDOW = 300  # seconds
-LOGIN_MAX_FAILURES = 8
-_failures: dict[str, deque[float]] = defaultdict(deque)
+LOGIN_MAX_FAILURES = 8  # per username (any IP) — the primary lock
+LOGIN_MAX_FAILURES_IP = 30  # per client IP (any username) — secondary, catches spraying
+LOGIN_MAX_USERNAME = 64  # longer login attempts are rejected before any work
+REGISTER_WINDOW = 3600
+REGISTER_MAX_PER_IP = 10
+SESSION_TTL = timedelta(days=180)  # tokens older than this are invalid (by AuthSession.created_at)
+_PRUNE_EVERY = 60  # seconds
+_failures: dict[str, deque[float]] = defaultdict(deque)  # "u:<login>" / "ip:<addr>" -> failure times
+_registrations: dict[str, deque[float]] = defaultdict(deque)  # ip -> registration times
+_last_prune = 0.0
 
 Session = Annotated[AsyncSession, Depends(get_session)]
 
@@ -44,10 +55,28 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def normalize_login(username: str) -> str:
+    """Canonical form used for lookup *and* rate-limit keys: strip + NFKC + lower."""
+    return unicodedata.normalize("NFKC", username.strip()).lower()
+
+
+def _script(ch: str) -> str | None:
+    name = unicodedata.name(ch, "")
+    for script in ("LATIN", "CYRILLIC"):
+        if name.startswith(script):
+            return script
+    return None
+
+
 def validate_username(username: str) -> str:
-    username = username.strip()
+    """For NEW registrations only (existing accounts keep logging in as before)."""
+    username = unicodedata.normalize("NFKC", username.strip())
     if not USERNAME_RE.fullmatch(username):
         raise HTTPException(400, "Логін: 3–20 символів — літери, цифри, _ . -")
+    if not any(c.isalnum() for c in username):
+        raise HTTPException(400, "Логін має містити хоча б одну літеру або цифру")
+    if {"LATIN", "CYRILLIC"} <= {_script(c) for c in username if c.isalpha()}:
+        raise HTTPException(400, "Логін: не змішуй латиницю й кирилицю в одному імені")
     return username
 
 
@@ -57,10 +86,21 @@ def validate_password(password: str) -> str:
     return password
 
 
+_ZWJ = "\u200d"  # zero-width joiner: needed inside emoji sequences
+
+
 def validate_display_name(name: str) -> str:
     name = " ".join(name.split())
     if not 1 <= len(name) <= 24:
         raise HTTPException(400, "Ім'я: від 1 до 24 символів")
+    marks = 0
+    for ch in name:
+        cat = unicodedata.category(ch)
+        if cat in ("Cc", "Cs", "Co", "Cn") or (cat == "Cf" and ch != _ZWJ):
+            raise HTTPException(400, "Ім'я містить недозволені символи")
+        marks = marks + 1 if cat.startswith("M") else 0
+        if marks > 2:
+            raise HTTPException(400, "Ім'я містить забагато діакритичних знаків")
     return name
 
 
@@ -71,18 +111,50 @@ async def _issue_token(session: AsyncSession, user: User) -> str:
     return token
 
 
-def _rate_key(request: Request, username: str) -> str:
-    ip = request.client.host if request.client else "?"
-    return f"{ip}|{username.lower()}"
+def client_ip(request: Request) -> str:
+    # With uvicorn --proxy-headers this is X-Forwarded-For, but ONLY from proxies listed in
+    # FORWARDED_ALLOW_IPS (see Dockerfile); otherwise the direct peer address.
+    return request.client.host if request.client else "?"
 
 
-def _check_rate(key: str) -> None:
-    q = _failures[key]
-    now = time.time()
-    while q and now - q[0] > LOGIN_WINDOW:
+def _recent(store: dict[str, deque[float]], key: str, window: float, now: float) -> int:
+    q = store.get(key)
+    if q is None:
+        return 0
+    while q and now - q[0] > window:
         q.popleft()
-    if len(q) >= LOGIN_MAX_FAILURES:
+    if not q:
+        del store[key]
+        return 0
+    return len(q)
+
+
+def _prune(now: float) -> None:
+    """Drop expired entries so the limiter dicts can't grow without bound."""
+    global _last_prune
+    if now - _last_prune < _PRUNE_EVERY:
+        return
+    _last_prune = now
+    for key in list(_failures):
+        _recent(_failures, key, LOGIN_WINDOW, now)
+    for key in list(_registrations):
+        _recent(_registrations, key, REGISTER_WINDOW, now)
+
+
+def _check_login_rate(user_key: str, ip_key: str, now: float) -> None:
+    if (
+        _recent(_failures, user_key, LOGIN_WINDOW, now) >= LOGIN_MAX_FAILURES
+        or _recent(_failures, ip_key, LOGIN_WINDOW, now) >= LOGIN_MAX_FAILURES_IP
+    ):
         raise HTTPException(429, "Забагато спроб входу. Спробуй за кілька хвилин")
+
+
+def reset_limits() -> None:
+    """For tests."""
+    global _last_prune
+    _failures.clear()
+    _registrations.clear()
+    _last_prune = 0.0
 
 
 async def current_user(session: Session, authorization: Annotated[str | None, Header()] = None) -> User:
@@ -92,6 +164,11 @@ async def current_user(session: Session, authorization: Annotated[str | None, He
     row = await session.get(AuthSession, _hash_token(token))
     if row is None:
         raise HTTPException(401, "Сесія недійсна, увійди знову")
+    created = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC)  # SQLite drops tz
+    if utcnow() - created > SESSION_TTL:
+        await session.delete(row)
+        await session.commit()
+        raise HTTPException(401, "Сесія застаріла, увійди знову")
     return row.user
 
 
@@ -99,7 +176,12 @@ CurrentUser = Annotated[User, Depends(current_user)]
 
 
 @router.post("/auth/register")
-async def register(body: Credentials, session: Session) -> dict:
+async def register(body: Credentials, request: Request, session: Session) -> dict:
+    now = time.time()
+    _prune(now)
+    ip = client_ip(request)
+    if _recent(_registrations, ip, REGISTER_WINDOW, now) >= REGISTER_MAX_PER_IP:
+        raise HTTPException(429, "Забагато реєстрацій з цієї адреси. Спробуй пізніше")
     username = validate_username(body.username)
     password = validate_password(body.password)
     pw_hash = await asyncio.to_thread(_hasher.hash, password)
@@ -111,16 +193,24 @@ async def register(body: Credentials, session: Session) -> dict:
         await session.rollback()
         raise HTTPException(409, "Такий логін уже зайнятий") from e
     token = await _issue_token(session, user)
+    _registrations[ip].append(time.time())
     return {"auth_token": token, "user": user.public()}
 
 
 @router.post("/auth/login")
 async def login(body: Credentials, request: Request, session: Session) -> dict:
-    key = _rate_key(request, body.username)
-    _check_rate(key)
+    if len(body.username) > LOGIN_MAX_USERNAME or len(body.password) > 128:
+        raise HTTPException(401, "Невірний логін або пароль")  # no hashing / DB work for junk
+    now = time.time()
+    _prune(now)
+    login_key = normalize_login(body.username)
+    user_key, ip_key = f"u:{login_key}", f"ip:{client_ip(request)}"
+    _check_login_rate(user_key, ip_key, now)
+    # Accounts created before NFKC normalisation are stored as plain strip().lower().
+    candidates = {login_key, body.username.strip().lower()}
     user = (
-        await session.execute(select(User).where(User.username_lower == body.username.strip().lower()))
-    ).scalar_one_or_none()
+        await session.execute(select(User).where(User.username_lower.in_(candidates)).limit(1))
+    ).scalars().first()
     ok = False
     if user is not None:
         try:
@@ -128,9 +218,11 @@ async def login(body: Credentials, request: Request, session: Session) -> dict:
         except (VerifyMismatchError, InvalidHashError):
             ok = False
     if not ok:
-        _failures[key].append(time.time())
+        t = time.time()
+        _failures[user_key].append(t)
+        _failures[ip_key].append(t)
         raise HTTPException(401, "Невірний логін або пароль")
-    _failures.pop(key, None)
+    _failures.pop(user_key, None)
     token = await _issue_token(session, user)
     return {"auth_token": token, "user": user.public()}
 
@@ -143,6 +235,10 @@ async def logout(session: Session, authorization: Annotated[str | None, Header()
             await session.delete(row)
             await session.commit()
     return {"ok": True}
+
+
+def _half_up(value, quantum: str) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal(quantum), ROUND_HALF_UP)
 
 
 async def user_stats(session: AsyncSession, user_id: str) -> dict:
@@ -162,8 +258,9 @@ async def user_stats(session: AsyncSession, user_id: str) -> dict:
         "games_played": int(count),
         "wins": int(wins),
         "best_score": best,
-        "avg_score": round(float(avg_score)) if avg_score is not None else None,
-        "avg_place": round(float(avg_place), 1) if avg_place is not None else None,
+        # half-up (3.25 -> 3.3, 2.5 -> 3), not Python's banker's rounding
+        "avg_score": int(_half_up(avg_score, "1")) if avg_score is not None else None,
+        "avg_place": float(_half_up(avg_place, "0.1")) if avg_place is not None else None,
     }
 
 

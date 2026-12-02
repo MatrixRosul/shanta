@@ -3,7 +3,8 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CardCode, LegalPlay, RoomState } from '../protocol'
 import { mySeatOf, useGame } from '../store/game'
-import { useElementSize } from '../lib/hooks'
+import { useElementSize, useViewport } from '../lib/hooks'
+import { avatarKey } from '../lib/avatar'
 import { modeHasBids } from '../lib/cards'
 import { navigate } from '../lib/router'
 import { computeGeometry, relIndex, useSizes, type Point } from '../components/table/geometry'
@@ -30,8 +31,12 @@ import { Scoreboard } from '../components/Scoreboard'
 import { Sheet } from '../components/ui/Sheet'
 import { Button } from '../components/ui/Button'
 import { Avatar } from '../components/ui/Avatar'
+import { TableSkeleton } from '../components/table/TableSkeleton'
 
 type Panel = null | 'menu' | 'scores' | 'rules' | 'leave'
+
+/** Landscape phones: room for my strip (left) and the reactions button (right) beside the hand. */
+const LANDSCAPE_SIDE = 200
 
 export function GameScreen({ room }: { room: RoomState }) {
   const game = room.game!
@@ -149,14 +154,32 @@ export function GameScreen({ room }: { room: RoomState }) {
   const winnerName = game.trick_winner_seat != null ? playerBySeat(game.trick_winner_seat)?.name : undefined
 
   let status = ''
-  if (game.phase === 'bidding') status = myTurn ? 'Твоє замовлення' : `Замовляє ${turnName ?? '…'}`
+  if (dealing) status = 'Роздаємо карти…'
+  else if (game.phase === 'bidding') status = myTurn ? 'Твоє замовлення' : `Замовляє ${turnName ?? '…'}`
   else if (game.phase === 'playing')
-    status = myTurn ? (selected ? 'Торкнись ще раз або потягни вгору' : 'Твій хід') : `Ходить ${turnName ?? '…'}`
+    status = myTurn ? (selected ? 'Ще раз — зіграти' : 'Твій хід') : `Ходить ${turnName ?? '…'}`
   else if (game.phase === 'trick_complete')
     status = game.trick_winner_seat === mySeat ? 'Твоя взятка!' : `Взятку бере ${winnerName ?? '…'}`
   else if (game.phase === 'deal_complete') status = 'Підсумки роздачі'
 
+  // Screen readers: announce only what matters (my turn, who took the trick), politely.
+  const announce = dealing
+    ? ''
+    : attn
+      ? game.phase === 'bidding'
+        ? 'Твоє замовлення'
+        : 'Твій хід'
+      : game.phase === 'trick_complete' || game.phase === 'deal_complete'
+        ? status
+        : ''
+
   const ready = tsize.width > 0 && tsize.height > 0
+  // Desktop: the stage (HUD, table, my strip, hand) is as wide as the table needs — never narrower than before —
+  // so my avatar / reactions button sit by the table instead of the far screen edges.
+  const vp = useViewport()
+  const stageW = sizes.desktop
+    ? Math.round(Math.min(vp.w, Math.max(1100, 2 * (tsize.height * 0.95 + 60 * sizes.ui + 4) + 24)))
+    : undefined
   const reactionPos = useCallback(
     (pid: string): Point | null => {
       const p = room.players.find((x) => x.id === pid)
@@ -167,11 +190,11 @@ export function GameScreen({ room }: { room: RoomState }) {
     [room.players, rel, geo, sizes.compact],
   )
 
-  const reactionBtn = <ReactionBar onReact={(sticker) => send({ type: 'react', sticker })} />
+  const reactionBtn = <ReactionBar onReact={(sticker) => send({ type: 'react', sticker })} yieldTo={attn} />
   const myStrip = (
-      <div className={`relative z-30 flex items-center gap-2.5 ${sizes.landscape ? 'px-1' : 'px-3 pb-1 pt-1 sm:px-5'}`}>
+      <div className={`relative z-40 flex items-center gap-2.5 ${sizes.landscape ? 'px-1' : 'px-3 pb-1 pt-1 sm:px-5'}`}>
         <div className="relative">
-          <Avatar id={playerBySeat(mySeat)?.user_id ?? room.me} name={playerBySeat(mySeat)?.name ?? 'Я'} size={sizes.compact ? 36 : 44} />
+          <Avatar id={avatarKey(playerBySeat(mySeat), room.me)} name={playerBySeat(mySeat)?.name ?? 'Я'} size={sizes.compact ? 36 : 44} />
           <TurnRing
             size={sizes.compact ? 36 : 44}
             active={myTurn && (game.phase === 'bidding' || game.phase === 'playing')}
@@ -190,7 +213,7 @@ export function GameScreen({ room }: { room: RoomState }) {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.14 } }}
                 transition={{ type: 'spring', stiffness: 520, damping: 20 }}
-                className="-ml-2 inline-block max-w-full origin-left truncate rounded-full px-2 py-px text-sm font-bold text-accent-hi transition-colors"
+                className={`-ml-2 inline-block max-w-full origin-left truncate rounded-full px-2 py-px font-bold text-accent-hi transition-colors ${sizes.landscape ? 'text-[13px]' : 'text-sm'}`}
                 style={{ background: urgency === 'calm' ? 'rgb(255 196 119 / .14)' : 'rgb(255 160 90 / .2)' }}
               >
                 {status}
@@ -202,15 +225,15 @@ export function GameScreen({ room }: { room: RoomState }) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.18 }}
-                className={`truncate text-sm font-semibold ${myTurn && game.phase !== 'trick_complete' ? 'text-accent-hi' : 'text-fg/80'}`}
+                className={`truncate font-semibold ${sizes.landscape ? 'text-[13px]' : 'text-sm'} ${myTurn && game.phase !== 'trick_complete' ? 'text-accent-hi' : 'text-fg/80'}`}
               >
                 {status}
               </motion.div>
             )}
           </AnimatePresence>
-          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-fg/50">
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-fg-muted">
             {me && <BidBadge bid={me.bid} taken={me.taken} hasBids={hasBids} size="md" />}
-            <span className="tabular">· {fmtScore(me?.score ?? 0)} оч.</span>
+            <span className="tabular whitespace-nowrap">{fmtScore(me?.score ?? 0)} оч.</span>
           </div>
         </div>
         {me && !sizes.landscape && (
@@ -221,7 +244,7 @@ export function GameScreen({ room }: { room: RoomState }) {
             cardW={Math.round((sizes.trickW * 0.7) / (sizes.desktop ? sizes.ui : 1))}
             who={(seat) => {
               const p = playerBySeat(seat)
-              return { id: p?.user_id ?? p?.id ?? String(seat), name: p?.name ?? '—', bot: p?.is_bot }
+              return { id: avatarKey(p, String(seat)), name: p?.name ?? '—', bot: p?.is_bot }
             }}
           >
             <TakenPile inline count={me.taken} w={sizes.compact ? 15 : 18} side="right" seed={room.me} />
@@ -234,6 +257,10 @@ export function GameScreen({ room }: { room: RoomState }) {
   return (
     <div className="felt fixed inset-0 flex select-none flex-col overflow-hidden px-safe" style={{ touchAction: 'none' }}>
       <TurnGlow active={attn} urgency={urgency} turnId={turnId} />
+      <div aria-live="polite" className="sr-only">
+        {announce}
+      </div>
+      <div className="relative mx-auto flex min-h-0 w-full flex-1 flex-col" style={stageW ? { maxWidth: stageW } : undefined}>
       <div className="relative z-30" style={sizes.desktop ? { zoom: sizes.ui } : undefined}>
         <Hud game={game} onMenu={() => setPanel('menu')} onScores={() => setPanel('scores')} darkMultiplier={room.config.dark_multiplier} />
       </div>
@@ -254,6 +281,7 @@ export function GameScreen({ room }: { room: RoomState }) {
 
       {/* ---- table ---- */}
       <div ref={tableRef} className="relative min-h-0 flex-1">
+        {!ready && <TableSkeleton />}
         {ready && (
           <>
             <div
@@ -352,7 +380,7 @@ export function GameScreen({ room }: { room: RoomState }) {
             <BidPanel game={bidGame} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
           </div>
         ) : (
-          <BidPanel game={bidGame} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
+          <BidPanel game={bidGame} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} dense={sizes.landscape} />
         )}
       </div>
 
@@ -366,13 +394,15 @@ export function GameScreen({ room }: { room: RoomState }) {
       >
         {sizes.landscape && (
           <>
-            <div className="absolute bottom-3 left-1 z-40 w-[150px]">{myStrip}</div>
+            <div className="absolute bottom-3 left-1 z-40" style={{ width: LANDSCAPE_SIDE - 8 }}>
+              {myStrip}
+            </div>
             <div className="absolute bottom-3 right-3 z-40">{reactionBtn}</div>
           </>
         )}
         {hsize.width > 0 && (
           <motion.div
-            style={sizes.landscape ? { marginLeft: 160, marginRight: 160 } : undefined}
+            style={sizes.landscape ? { marginLeft: LANDSCAPE_SIDE, marginRight: LANDSCAPE_SIDE } : undefined}
             initial={false}
             animate={{ y: handDown ? 8 : 0, filter: handDown ? 'brightness(0.9) saturate(0.82)' : 'brightness(1) saturate(1)' }}
             transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 26 }}
@@ -381,7 +411,7 @@ export function GameScreen({ room }: { room: RoomState }) {
             cards={game.hand}
             hidden={game.hand_hidden}
             hiddenCount={me?.card_count || game.hand_size}
-            width={sizes.landscape ? Math.max(200, hsize.width - 320) : hsize.width}
+            width={sizes.landscape ? Math.max(200, hsize.width - 2 * LANDSCAPE_SIDE) : hsize.width}
             cardW={sizes.handW}
             canPlay={canPlay && !sevenOptions}
             legal={legal}
@@ -394,6 +424,8 @@ export function GameScreen({ room }: { room: RoomState }) {
         )}
       </div>
 
+      </div>
+
       <SevenSheet options={sevenOptions} onPick={commit} onClose={() => setSevenOptions(null)} />
 
       <Sheet open={panel === 'menu'} onClose={() => setPanel(null)} title="Меню" narrow>
@@ -401,7 +433,7 @@ export function GameScreen({ room }: { room: RoomState }) {
           <MenuItem onClick={() => setPanel('scores')} title="Таблиця очок" hint="Історія всіх роздач" />
           <MenuItem onClick={() => setPanel('rules')} title="Правила" hint="Коротка шпаргалка" />
           <MenuItem onClick={() => navigate('/me')} title="Мій профіль" hint="Статистика та історія ігор" />
-          <MenuItem onClick={() => setPanel('leave')} title="Вийти з кімнати" hint={`Код ${room.code}`} danger />
+          <MenuItem onClick={() => setPanel('leave')} title="Вийти з гри" hint={`Кімната ${room.code}`} danger />
         </div>
         <TurnPrefs />
       </Sheet>
@@ -413,8 +445,10 @@ export function GameScreen({ room }: { room: RoomState }) {
       </Sheet>
       <Sheet open={panel === 'leave'} onClose={() => setPanel(null)} title="Вийти з гри?">
         <p className="text-sm text-fg-muted">
-          Гра продовжиться без тебе: коли настане твій хід, сервер походить автоматично після таймера. Повернутися
-          можна за посиланням на кімнату.
+          {totalSeconds > 0
+            ? 'Гра продовжиться без тебе: коли настане твій хід, сервер походить за тебе після таймера.'
+            : 'Гра продовжиться без тебе: якщо тебе не буде, через хвилину сервер походить за тебе.'}{' '}
+          Повернутися можна за посиланням на кімнату {room.code}.
         </p>
         <div className="mt-5 grid grid-cols-2 gap-3">
           <Button onClick={() => setPanel(null)}>Залишитись</Button>
@@ -437,7 +471,7 @@ function MenuItem({ title, hint, onClick, danger }: { title: string; hint: strin
     >
       <span>
         <span className={`block font-medium lg:text-[16px] ${danger ? 'text-loss' : ''}`}>{title}</span>
-        <span className="block text-xs text-fg/45 lg:text-[13px]">{hint}</span>
+        <span className="block text-xs text-fg-muted lg:text-[13px]">{hint}</span>
       </span>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-fg/30 transition group-hover:translate-x-0.5 group-hover:text-fg/60">
         <path d="M9 6l6 6-6 6" />
@@ -448,7 +482,9 @@ function MenuItem({ title, hint, onClick, danger }: { title: string; hint: strin
 
 /** «Твій хід» signals: optional soft tick, vibration (phones). Stored on this device. */
 function TurnPrefs() {
-  const { turnSound, vibration, set } = usePrefs()
+  const turnSound = usePrefs((s) => s.turnSound)
+  const vibration = usePrefs((s) => s.vibration)
+  const set = usePrefs((s) => s.set)
   const canVibrate = typeof navigator.vibrate === 'function'
   return (
     <div className="mt-4 rounded-2xl border border-line/10 px-4 py-1">
@@ -471,7 +507,7 @@ function PrefRow({ label, hint, on, onChange }: { label: string; hint: string; o
     <label className="flex min-h-14 cursor-pointer items-center justify-between gap-3 border-b border-line/8 py-2 last:border-b-0">
       <span>
         <span className="block font-medium lg:text-[16px]">{label}</span>
-        <span className="block text-xs text-fg/45 lg:text-[13px]">{hint}</span>
+        <span className="block text-xs text-fg-muted lg:text-[13px]">{hint}</span>
       </span>
       <button
         type="button"

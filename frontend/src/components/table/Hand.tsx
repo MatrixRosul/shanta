@@ -1,6 +1,7 @@
 import { motion } from 'motion/react'
 import { alpha, CARD_RADIUS, shadow } from '../../lib/theme'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { cardLabel } from './cardLabel'
 import type { CardCode } from '../../protocol'
 import { PlayingCard } from '../cards/PlayingCard'
 import { haptic } from '../../lib/format'
@@ -59,8 +60,31 @@ export function Hand({ cards, hidden, hiddenCount, width, cardW, canPlay, legal,
   const sag = Math.min(10, n * 1.1)
   const H = handHeight(cardW)
 
+  // Keyboard: roving tabindex over the cards — ←/→ move focus, Enter/Space plays a legal card.
+  const refs = useRef<(HTMLDivElement | null)[]>([])
+  const [focusIdx, setFocusIdx] = useState(0)
+  const activeIdx = Math.min(focusIdx, Math.max(0, n - 1))
+  const onKey = (e: KeyboardEvent<HTMLDivElement>, i: number, rotate: number) => {
+    const card = items[i]?.card
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault()
+      const j =
+        e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : Math.max(0, Math.min(n - 1, i + (e.key === 'ArrowLeft' ? -1 : 1)))
+      setFocusIdx(j)
+      refs.current[j]?.focus()
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      if (!card || !canPlay) return
+      if (!legal.has(card)) {
+        haptic(30)
+        return
+      }
+      onPlay(card, e.currentTarget.querySelector('[data-card]') as HTMLElement, rotate)
+    }
+  }
+
   return (
-    <div className="relative w-full select-none" style={{ height: H }}>
+    <div className="relative w-full select-none" style={{ height: H }} role="group" aria-label={hidden ? 'Мої карти (закриті)' : 'Мої карти'}>
       {items.map((it, i) => {
         const t = n > 1 ? (i / (n - 1)) * 2 - 1 : 0
         const rotate = (t * arc) / 2
@@ -93,7 +117,16 @@ export function Hand({ cards, hidden, hiddenCount, width, cardW, canPlay, legal,
             }}
           >
             <motion.div
-              className="h-full w-full"
+              ref={(el) => {
+                refs.current[i] = el
+              }}
+              role="button"
+              tabIndex={i === activeIdx ? 0 : -1}
+              aria-label={it.card ? cardLabel(it.card) + (isSel ? ', вибрано' : '') : 'закрита карта'}
+              aria-disabled={!playable}
+              onFocus={() => setFocusIdx(i)}
+              onKeyDown={(e) => onKey(e, i, rotate)}
+              className="h-full w-full rounded-[10%] outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-dusk"
               style={{ touchAction: 'none', cursor: playable ? 'pointer' : 'default' }}
               drag={playable ? 'y' : false}
               dragConstraints={{ top: -240, bottom: 0 }}

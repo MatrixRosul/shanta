@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { PageHeader } from '../components/ui/PageHeader'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, getBackend } from '../api'
@@ -106,22 +106,22 @@ export function ProfileScreen() {
               }}
             />
             <div className="mt-0.5 truncate text-sm text-fg-muted">@{user.username}</div>
-            <div className="mt-0.5 text-xs text-fg/40">З нами з {fmtSince(user.created_at)}</div>
+            <div className="mt-0.5 text-xs text-fg/60">З нами з {fmtSince(user.created_at)}</div>
           </div>
         </motion.header>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 lg:gap-3">
           <StatCard label="Ігор" value={stats?.games_played ?? null} delay={0.02} />
           <StatCard label="Перемог" value={stats?.wins ?? null} sub={winRate != null ? `${winRate}% перемог` : undefined} delay={0.06} accent />
-          <StatCard label="Найкращий рахунок" value={stats?.best_score ?? null} delay={0.1} />
-          <StatCard label="Середній рахунок" value={stats?.avg_score ?? null} delay={0.14} />
-          <StatCard label="Середнє місце" value={stats?.avg_place ?? null} decimals={1} delay={0.18} />
+          <StatCard label="Рекорд" value={stats?.best_score ?? null} delay={0.1} />
+          <StatCard label="Сер. рахунок" value={stats?.avg_score ?? null} delay={0.14} />
+          <StatCard label="Сер. місце" value={stats?.avg_place ?? null} decimals={1} delay={0.18} />
           <motion.button
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.22 }}
             onClick={() => void createAndOpenRoom()}
-            className="flex flex-col items-start justify-center rounded-[20px] border border-accent/30 bg-accent/10 px-3.5 py-3 text-left transition hover:bg-accent/15"
+            className="flex min-h-[92px] flex-col items-start justify-center rounded-[20px] border border-accent/30 bg-accent/10 px-3.5 py-3 text-left transition hover:bg-accent/15"
           >
             <span className="font-display text-[17px] font-extrabold text-accent">+ Нова гра</span>
             <span className="mt-0.5 text-xs text-fg-muted">Створити кімнату</span>
@@ -134,7 +134,7 @@ export function ProfileScreen() {
 
         <div className="mb-3 flex items-baseline justify-between px-1">
           <h2 className="font-display text-xl font-extrabold text-fg">Мої ігри</h2>
-          {total != null && total > 0 && <span className="text-sm text-fg/45 tabular">{total} {plural(total, 'гра', 'гри', 'ігор')}</span>}
+          {total != null && total > 0 && <span className="text-sm text-fg/60 tabular">{total} {plural(total, 'гра', 'гри', 'ігор')}</span>}
         </div>
 
         {total === 0 ? (
@@ -144,7 +144,7 @@ export function ProfileScreen() {
             {games.map((g, i) => (
               <GameRow key={g.id} g={g} index={i % PAGE} />
             ))}
-            {total == null && !failed && [0, 1, 2].map((i) => <div key={i} className="glass h-[132px] animate-pulse rounded-panel opacity-60" />)}
+            {total == null && !failed && [0, 1, 2].map((i) => <div key={i} className="glass h-[132px] animate-pulse rounded-panel opacity-60 motion-reduce:animate-none" />)}
           </div>
         )}
 
@@ -162,9 +162,10 @@ export function ProfileScreen() {
 }
 
 function EmptyGames() {
+  const reduce = useReducedMotion()
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass flex flex-col items-center rounded-panel px-6 py-8 text-center">
-      <motion.div animate={{ rotate: [0, -4, 4, 0] }} transition={{ repeat: Infinity, duration: 2.4, ease: 'easeInOut' }}>
+      <motion.div animate={reduce ? undefined : { rotate: [0, -4, 4, 0] }} transition={{ repeat: Infinity, duration: 2.4, ease: 'easeInOut' }}>
         <Sticker id="hurry" size={120} />
       </motion.div>
       <div className="mt-3 font-display text-lg font-extrabold text-fg">Ще жодної партії</div>
@@ -225,7 +226,7 @@ function DisplayName({ value, onSave }: { value: string; onSave: (v: string) => 
               {busy ? '…' : 'OK'}
             </Button>
           </div>
-          <div className={`px-1 text-xs ${error ? 'text-loss' : 'text-fg/40'}`}>{error ?? `${draft.trim().length}/24 · Enter — зберегти, Esc — скасувати`}</div>
+          <div className={`px-1 text-xs ${error ? 'text-loss' : 'text-fg/60'}`}>{error ?? `${draft.trim().length}/24 · Enter — зберегти, Esc — скасувати`}</div>
         </motion.form>
       ) : (
         <motion.button
@@ -238,7 +239,7 @@ function DisplayName({ value, onSave }: { value: string; onSave: (v: string) => 
           aria-label="Змінити ім’я"
         >
           <span className="truncate font-display text-2xl font-black text-fg">{value}</span>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-fg/35 transition group-hover:text-accent">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-fg/50 transition group-hover:text-accent">
             <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" />
             <path d="m13.5 6.5 4 4" />
           </svg>

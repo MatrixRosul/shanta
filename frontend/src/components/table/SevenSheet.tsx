@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import type { LegalPlay, Suit } from '../../protocol'
-import { sevenHint, SUITS } from '../../lib/cards'
+import { sevenHint, SUIT_NAME, SUITS } from '../../lib/cards'
 import { Sheet } from '../ui/Sheet'
 import { SuitIcon } from '../cards/SuitIcon'
 import { PlayingCard } from '../cards/PlayingCard'
@@ -36,8 +36,8 @@ export function SevenSheet({ options, onPick, onClose }: Props) {
           {highTrump && (
             <Option onClick={() => onPick(highTrump)} title="Старший козир" hint={sevenHint('lead_high_trump')} accent />
           )}
-          <SuitRow title="Старша" hint={sevenHint('lead_high_suit')} pick={(s) => find('lead_high_suit', s)} onPick={onPick} />
-          <SuitRow title="Найнижча" hint={sevenHint('lead_low_suit')} pick={(s) => find('lead_low_suit', s)} onPick={onPick} />
+          <SuitRow title="Старша карта масті" label="Старша" hint={sevenHint('lead_high_suit')} pick={(s) => find('lead_high_suit', s)} onPick={onPick} />
+          <SuitRow title="Найнижча карта масті" label="Найнижча" hint={sevenHint('lead_low_suit')} pick={(s) => find('lead_low_suit', s)} onPick={onPick} />
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -66,20 +66,23 @@ function Option({ title, hint, onClick, accent }: { title: string; hint: string;
 
 function SuitRow({
   title,
+  label,
   hint,
   pick,
   onPick,
 }: {
   title: string
+  /** Short word for the suit buttons' aria-label («Старша чирва»). */
+  label: string
   hint: string
   pick: (s: Suit) => LegalPlay | undefined
   onPick: (p: LegalPlay) => void
 }) {
   return (
     <div>
-      <div className="mb-2 flex items-baseline justify-between gap-2">
-        <span className="font-display text-lg font-extrabold text-fg">{title}…</span>
-        <span className="text-right text-xs text-fg/45">{hint}</span>
+      <div className="mb-2 text-left">
+        <div className="font-display text-lg font-extrabold leading-tight text-fg">{title}</div>
+        <div className="mt-0.5 text-[13px] leading-snug text-fg-muted">{hint}</div>
       </div>
       <div className="grid grid-cols-4 gap-2">
         {SUITS.map((s) => {
@@ -90,8 +93,8 @@ function SuitRow({
               whileTap={p ? { scale: 0.94 } : undefined}
               disabled={!p}
               onClick={() => p && onPick(p)}
-              className="flex h-16 flex-col items-center justify-center gap-0.5 rounded-btn bg-card text-suit-black shadow-[var(--shadow-card)] disabled:opacity-25"
-              aria-label={`${title} ${s}`}
+              className="flex h-16 flex-col items-center justify-center gap-0.5 rounded-btn bg-card text-suit-black shadow-[var(--shadow-card)] disabled:opacity-30"
+              aria-label={`${label} ${SUIT_NAME[s].toLowerCase()}`}
             >
               <SuitIcon suit={s} size={26} />
             </motion.button>

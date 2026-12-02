@@ -155,13 +155,19 @@ function MemePop({
 }
 
 /** Reaction button + sticker picker (bottom sheet on phones, popover on desktop). */
-export function ReactionBar({ onReact }: { onReact: (sticker: string) => void }) {
+export function ReactionBar({ onReact, yieldTo = false }: { onReact: (sticker: string) => void; /** My turn just started: get out of the way of the hand. */ yieldTo?: boolean }) {
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (yieldTo) setOpen(false)
+  }, [yieldTo])
   const [coolUntil, setCoolUntil] = useState(0)
   const cool = coolUntil > 0
   const btn = useRef<HTMLButtonElement>(null)
   const vp = useViewport()
-  const sheet = vp.w < 640
+  const phone = vp.w < 640
+  // On my turn a bottom sheet would cover the hand / bid dock → use the popover above the button instead.
+  const sheet = phone && !yieldTo
+  const pop = useRef<HTMLDivElement>(null)
   const [anchor, setAnchor] = useState<{ right: number; bottom: number } | null>(null)
   const memes = useMemes((s) => s.list)
   const memeStatus = useMemes((s) => s.status)
@@ -198,8 +204,18 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
     if (!open) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open])
+    // Popover: no blocking backdrop — a tap elsewhere (e.g. on a card in my hand) closes it AND still does its job.
+    const onDown = (e: PointerEvent) => {
+      if (sheet || !(e.target instanceof Node)) return
+      if (pop.current?.contains(e.target) || btn.current?.contains(e.target)) return
+      setOpen(false)
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onDown, true)
+    }
+  }, [open, sheet])
 
   const pick = (id: string) => {
     if (cool) return
@@ -212,8 +228,8 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
   // Compact picker: 4 memes / 5 stickers per row, so the whole set fits in ~2 rows without scrolling.
   // Desktop (≥1024) popover is a bit larger: memes ~96px with 12px captions, stickers ~64px.
   const big = vp.w >= 1024
-  const memeCell = sheet ? Math.min(76, Math.floor((vp.w - 24 - 3 * 6) / 4) - 4) : big ? 96 : 72
-  const cell = sheet ? Math.min(52, Math.floor((vp.w - 24 - 4 * 4) / 5) - 6) : big ? 64 : 50
+  const memeCell = phone ? Math.min(76, Math.floor((vp.w - 40 - 3 * 6) / 4) - 4) : big ? 96 : 72
+  const cell = phone ? Math.min(52, Math.floor((vp.w - 40 - 4 * 4) / 5) - 6) : big ? 64 : 50
   const stickerGrid = (
     <div className="grid grid-cols-5 gap-1">
       {STICKERS.map((s, i) => (
@@ -257,7 +273,7 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
             style={{ width: memeCell + 4 }}
           >
             <MemeThumb id={m.id} size={memeCell} />
-            <span className={`line-clamp-2 w-full text-center font-semibold leading-[1.15] text-fg/70 group-hover:text-fg ${big ? 'text-[12px]' : 'text-[10px]'}`}>
+            <span className={`line-clamp-2 w-full text-center font-semibold leading-[1.15] text-fg/80 group-hover:text-fg ${big ? 'text-[12px]' : 'text-[11px]'}`}>
               {m.caption}
             </span>
           </motion.button>
@@ -293,9 +309,31 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
       ))}
     </div>
   )
+  // Same box for both tabs: switching Меми ↔ Стікери must not make the sheet jump.
+  const gridH = sheet ? 'min(36dvh, 280px)' : Math.round(Math.min(big ? 380 : phone ? 240 : 300, vp.h * (phone ? 0.36 : 0.52)))
+  const gridW = sheet ? undefined : 4 * (memeCell + 4) + 3 * 6
   const grid = (
-    <div className="no-scrollbar overflow-y-auto overscroll-contain" style={{ maxHeight: sheet ? '42dvh' : '52vh' }}>
-      {tab === 'stickers' ? stickerGrid : memeGrid}
+    <div className="no-scrollbar overflow-y-auto overscroll-contain" style={{ height: gridH, width: gridW }}>
+      <div className="flex justify-center">{tab === 'stickers' ? stickerGrid : memeGrid}</div>
+    </div>
+  )
+  const closeBtn = (
+    <button
+      type="button"
+      onClick={() => setOpen(false)}
+      aria-label="Закрити"
+      className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-fg-muted transition hover:bg-haze/8 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+        <path d="M6 6l12 12M18 6L6 18" />
+      </svg>
+    </button>
+  )
+  const header = (
+    <div className="mb-1.5 flex items-center justify-between gap-2">
+      <span className="w-10 shrink-0" aria-hidden />
+      {tabs}
+      {closeBtn}
     </div>
   )
 
@@ -310,7 +348,7 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
           open ? 'border-accent/50 bg-accent/15' : 'border-line/15 bg-chip hover:bg-haze/5'
         }`}
       >
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: cool ? 0.45 : 1 }}>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: cool ? 0.45 : 1 }} aria-hidden>
           {/* a little sticker with a peeled corner */}
           <path d="M20 13.5V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h6.5z" />
           <path d="M13.5 20c0-3.6 2.9-6.5 6.5-6.5" />
@@ -337,8 +375,8 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
       </button>
       {createPortal(
         <AnimatePresence>
-          {open && (
-            <motion.div key="bg" className="fixed inset-0 z-[90]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} style={{ background: sheet ? 'rgb(10 10 40 / .45)' : 'transparent' }} />
+          {open && sheet && (
+            <motion.div key="bg" className="fixed inset-0 z-[90]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} style={{ background: 'rgb(10 10 40 / .45)' }} />
           )}
           {open && sheet && (
             <motion.div
@@ -356,24 +394,30 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
               dragElastic={{ top: 0, bottom: 0.6 }}
               onDragEnd={(_, i) => (i.offset.y > 60 || i.velocity.y > 400) && setOpen(false)}
             >
-              <div className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-haze/20" />
-              <div className="mb-2 flex justify-center">{tabs}</div>
-              <div className="flex justify-center">{grid}</div>
+              <div className="mx-auto mb-1 h-1 w-9 rounded-full bg-haze/20" />
+              {header}
+              {grid}
             </motion.div>
           )}
           {open && !sheet && anchor && (
             <motion.div
               key="pop"
+              ref={pop}
               role="dialog"
               aria-label="Стікери"
               className="sheet fixed z-[91] w-max rounded-[20px] p-2 shadow-panel"
-              style={{ right: anchor.right, bottom: anchor.bottom, transformOrigin: '90% 100%', maxWidth: 'calc(100vw - 24px)' }}
+              style={
+                phone
+                  ? // Phone, my turn: hang from the top so the hand and the bid dock stay free.
+                    { top: 'calc(env(safe-area-inset-top) + 100px)', left: '50%', x: '-50%', transformOrigin: '50% 0%', maxWidth: 'calc(100vw - 24px)' }
+                  : { right: anchor.right, bottom: anchor.bottom, transformOrigin: '90% 100%', maxWidth: 'calc(100vw - 24px)' }
+              }
               initial={{ opacity: 0, y: 12, scale: 0.88 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.9 }}
               transition={{ type: 'spring', stiffness: 480, damping: 30 }}
             >
-              <div className="mb-1.5 flex justify-center">{tabs}</div>
+              {header}
               {grid}
             </motion.div>
           )}

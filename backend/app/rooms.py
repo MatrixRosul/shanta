@@ -40,6 +40,46 @@ STICKERS = {
 }
 REACTION_COOLDOWN = 0.8  # seconds per player
 CODE_ALPHABET = "".join(c for c in string.ascii_uppercase + string.digits if c not in "O0I1L")
+OFFLINE_AUTO_SECONDS = 60.0  # turn timer off + current player offline -> auto move after this (rules §9)
+HOST_GRACE = 10.0  # host offline this long in lobby/finished -> host passes on (survives a page reload)
+SEND_TIMEOUT = 3.0  # seconds; a socket slower than this is dropped so it can't stall the room
+
+# Fire-and-forget tasks (history saves, socket closes): keep strong refs, drain on shutdown.
+_background: set[asyncio.Task] = set()
+
+
+def spawn(coro) -> asyncio.Task:
+    task = asyncio.create_task(coro)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+    return task
+
+
+async def drain_background(timeout: float = 10.0) -> None:
+    pending = [t for t in _background if not t.done()]
+    if pending:
+        await asyncio.wait(pending, timeout=timeout)
+
+
+async def _close_quietly(ws: WebSocket, code: int = 1000) -> None:
+    try:
+        await asyncio.wait_for(ws.close(code=code), SEND_TIMEOUT)
+    except Exception:  # noqa: BLE001 - already gone
+        pass
+
+
+def _strict_int(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise GameError("Очікується ціле число")
+    return value
+
+
+def _opt_str(value: object) -> str | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise GameError("Некоректне повідомлення")
+    return value
 
 
 @dataclass
@@ -69,6 +109,7 @@ class Room:
         self.turn_deadline: float | None = None  # unix seconds
         self.last_activity = time.time()
         self._task: asyncio.Task | None = None
+        self._host_task: asyncio.Task | None = None
         self._rng = random.Random()
         self.started_at = None
         self.saved = False
@@ -96,6 +137,8 @@ class Room:
         return next((p for p in self.players if p.user_id == user_id), None)
 
     def add_player(self, name: str, is_bot: bool = False, user_id: str | None = None) -> Player:
+        if self.status == "finished":
+            raise GameError("Гра вже завершилась")
         if self.status != "lobby":
             raise GameError("Гра вже йде")
         if len(self.players) >= MAX_PLAYERS:
@@ -106,6 +149,54 @@ class Room:
         if self.host_id is None and not is_bot:
             self.host_id = p.id
         return p
+
+    # ------------------------------------------------------------ presence / host
+
+    async def presence_changed(self, player: Player) -> None:
+        """Call under lock after `player`'s socket connected/disconnected."""
+        m = self.match
+        if (
+            m is not None
+            and self.config.turn_seconds == 0
+            and m.phase in (Phase.BIDDING, Phase.PLAYING)
+            and m.turn == player.seat
+            and self.by_id(player.id) is player
+        ):
+            self._schedule_next()  # start / cancel the offline auto-move wait
+        self._watch_host()
+        await self.broadcast()
+
+    def _watch_host(self) -> None:
+        """Host offline in lobby/finished -> after HOST_GRACE pass host to the next connected human."""
+        host = self.by_id(self.host_id) if self.host_id else None
+        if self.status == "playing" or (host is not None and host.sockets):
+            if self._host_task is not None:
+                self._host_task.cancel()
+                self._host_task = None
+            return
+        if self._host_task is None:
+            self._host_task = asyncio.create_task(self._host_after(HOST_GRACE))
+
+    async def _host_after(self, delay: float) -> None:
+        await asyncio.sleep(delay)
+        async with self.lock:
+            if self._host_task is not asyncio.current_task():
+                return
+            self._host_task = None
+            if self._transfer_host():
+                await self.broadcast()
+
+    def _transfer_host(self) -> bool:
+        host = self.by_id(self.host_id) if self.host_id else None
+        if self.status == "playing" or (host is not None and host.sockets):
+            return False
+        online = [p for p in self.players if not p.is_bot and p.sockets and p is not host]
+        if not online:
+            return False  # nobody to hand over to; re-checked on the next connect
+        start = host.seat if host is not None else -1
+        size = len(self.players) + 1
+        self.host_id = min(online, key=lambda p: (p.seat - start) % size).id  # next by seat order
+        return True
 
     def _reseat(self) -> None:
         for i, p in enumerate(self.players):
@@ -132,30 +223,49 @@ class Room:
                 for p in sorted(self.players, key=lambda p: p.seat)
             ],
             "game": game,
+            "server_now": int(time.time() * 1000),  # unix ms; client uses it to correct clock skew
         }
 
+    async def _send_many(self, items: list[tuple[Player, WebSocket, dict]]) -> None:
+        """Send in parallel; a socket that errors or is slower than SEND_TIMEOUT is dropped and closed."""
+        if not items:
+            return
+
+        async def one(p: Player, ws: WebSocket, msg: dict) -> None:
+            try:
+                await asyncio.wait_for(ws.send_json(msg), SEND_TIMEOUT)
+            except Exception:  # noqa: BLE001 - dead or stuck socket
+                p.sockets.discard(ws)
+                spawn(_close_quietly(ws))
+
+        await asyncio.gather(*(one(p, ws, m) for p, ws, m in items))
+
     async def broadcast(self) -> None:
+        items = []
         for p in self.players:
             if not p.sockets:
                 continue
             msg = {"type": "state", "state": self.state_for(p)}
-            for ws in list(p.sockets):
-                try:
-                    await ws.send_json(msg)
-                except Exception:  # noqa: BLE001 - dead socket, drop it
-                    p.sockets.discard(ws)
+            items += [(p, ws, msg) for ws in list(p.sockets)]
+        await self._send_many(items)
 
     async def send_all(self, msg: dict) -> None:
-        for p in self.players:
-            for ws in list(p.sockets):
-                try:
-                    await ws.send_json(msg)
-                except Exception:  # noqa: BLE001
-                    p.sockets.discard(ws)
+        await self._send_many([(p, ws, msg) for p in self.players for ws in list(p.sockets)])
 
     # ------------------------------------------------------------ client messages
 
     async def handle(self, player: Player, msg: dict, ws: WebSocket) -> None:
+        """Never raises: any problem is logged and answered with {"type": "error"}."""
+        try:
+            await self._handle(player, msg, ws)
+        except Exception:  # noqa: BLE001 - a bad message must never kill the socket
+            log.exception("failed to handle %r in room %s", msg.get("type"), self.code)
+            try:
+                await ws.send_json({"type": "error", "message": "Сталася помилка на сервері. Спробуй ще раз"})
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def _handle(self, player: Player, msg: dict, ws: WebSocket) -> None:
         kind = msg.get("type")
         if kind == "react":
             sticker = msg.get("sticker")
@@ -176,8 +286,8 @@ class Room:
             except GameError as e:
                 await ws.send_json({"type": "error", "message": str(e)})
                 return
-            except (KeyError, ValueError, TypeError) as e:
-                await ws.send_json({"type": "error", "message": f"Некоректне повідомлення: {e}"})
+            except (KeyError, ValueError, TypeError):  # never echo Python repr / raw client input
+                await ws.send_json({"type": "error", "message": "Некоректне повідомлення"})
                 return
             await self._changed()
 
@@ -190,7 +300,7 @@ class Room:
             self._require_host(player)
             if self.status != "lobby":
                 raise GameError("Налаштування змінюються лише в лобі")
-            self.config = MatchConfig.from_dict(msg["config"])
+            self.config = MatchConfig.from_dict(msg.get("config"))  # validates type (dict) itself
         elif kind == "add_bot":
             self._require_host(player)
             used = {p.name for p in self.players}
@@ -200,12 +310,12 @@ class Room:
             self._require_host(player)
             if self.status != "lobby":
                 raise GameError("Видаляти гравців можна лише в лобі")
-            target = self.by_id(msg["player_id"])
+            target = self.by_id(_opt_str(msg.get("player_id")) or "")
             if target is None or target.id == self.host_id:
                 raise GameError("Не можна видалити цього гравця")
             self.players.remove(target)
             for ws in list(target.sockets):
-                asyncio.create_task(ws.close(code=4001))
+                spawn(_close_quietly(ws, 4001))
             self._reseat()
         elif kind == "start":
             self._require_host(player)
@@ -222,18 +332,25 @@ class Room:
                 raise GameError("Гра ще не завершена")
             self.match = None
         elif kind == "bid":
-            self._game().bid(player.seat, int(msg["value"]))
+            self._game().bid(player.seat, _strict_int(msg.get("value")))
         elif kind == "play":
-            mode = msg.get("seven_mode")
-            suit = msg.get("declared_suit")
-            self._game().play(
-                player.seat,
-                Card.parse(str(msg["card"])),
-                SevenMode(mode) if mode else None,
-                Suit(suit) if suit else None,
-            )
+            card = msg.get("card")
+            mode = _opt_str(msg.get("seven_mode"))
+            suit = _opt_str(msg.get("declared_suit"))
+            try:
+                parsed = Card.parse(card) if isinstance(card, str) else None
+            except ValueError:
+                parsed = None
+            if parsed is None:
+                raise GameError("Некоректна карта")
+            try:
+                seven = SevenMode(mode) if mode else None
+                declared = Suit(suit) if suit else None
+            except ValueError as e:
+                raise GameError("Некоректний режим 7♠ або масть") from e
+            self._game().play(player.seat, parsed, seven, declared)
         else:
-            raise GameError(f"Невідомий тип повідомлення: {kind}")
+            raise GameError("Невідомий тип повідомлення")
 
     def _game(self) -> ShantaMatch:
         if self.match is None:
@@ -247,8 +364,9 @@ class Room:
         if self.status == "finished" and not self.saved:
             self.saved = True
             data = history.snapshot(self)
-            asyncio.create_task(self._save(data))
+            spawn(self._save(data))
         self._schedule_next()
+        self._watch_host()
         await self.broadcast()
 
     def _cancel_pending(self) -> None:
@@ -274,6 +392,9 @@ class Room:
             elif self.config.turn_seconds > 0:
                 self.turn_deadline = time.time() + self.config.turn_seconds
                 self._later(self.config.turn_seconds, lambda: m.auto_action(seat))
+            elif not current.connected:  # timer off, player offline: play for them (rules §9)
+                self.turn_deadline = time.time() + OFFLINE_AUTO_SECONDS
+                self._later(OFFLINE_AUTO_SECONDS, lambda: m.auto_action(seat))
 
     def _later(self, delay: float, action: Callable[[], None]) -> None:
         async def run() -> None:
@@ -298,6 +419,9 @@ class Room:
 
     def shutdown(self) -> None:
         self._cancel_pending()
+        if self._host_task is not None:
+            self._host_task.cancel()
+            self._host_task = None
 
 
 class RoomManager:

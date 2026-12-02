@@ -30,6 +30,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     let detail = ''
+    // A non-JSON error page (proxy 502, static-host 404) is not our API speaking.
+    const isJson = (res.headers.get('content-type') ?? '').includes('json')
+    if (!isJson && (res.status >= 500 || res.status === 404 || res.status === 405)) throw new ApiError(res.status, UNAVAILABLE)
     try {
       const body = (await res.json()) as { detail?: unknown; message?: unknown }
       const d = body.detail ?? body.message
@@ -41,7 +44,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (res.status === 401 && !path.startsWith('/api/auth/')) useAuth.getState().expire()
     throw new ApiError(res.status, detail || defaultMessage(res.status, path))
   }
-  return (await res.json()) as T
+  return parseJson<T>(res)
+}
+
+const UNAVAILABLE = 'Сервер недоступний або повернув неочікувану відповідь. Спробуй пізніше'
+
+/** Body → JSON; anything else (e.g. the SPA's index.html when the API URL is misconfigured) is a clear error. */
+async function parseJson<T>(res: Response): Promise<T> {
+  const type = res.headers.get('content-type') ?? ''
+  if (!type.includes('json')) throw new ApiError(res.status, UNAVAILABLE)
+  try {
+    return (await res.json()) as T
+  } catch {
+    throw new ApiError(res.status, UNAVAILABLE)
+  }
 }
 
 export function defaultMessage(status: number, path = '') {
