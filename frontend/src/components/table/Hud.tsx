@@ -27,6 +27,12 @@ export function Hud({ game, onMenu, onScores, darkMultiplier }: Props) {
       : sevenNoTrump
         ? 'Козирем випала 7♠ — у цій роздачі козиря немає'
         : 'Без козиря'
+  // Trump chip tint: the suit's own colour on dark glass (no white disc on a dark UI).
+  const tint = game.trump
+    ? game.trump === 'H' || game.trump === 'D'
+      ? 'var(--color-suit-red-soft)'
+      : 'var(--color-suit-black-soft)'
+    : 'var(--color-fg-muted)'
   const live = game.phase === 'bidding' || game.phase === 'playing' || game.phase === 'trick_complete'
 
   return (
@@ -79,7 +85,11 @@ export function Hud({ game, onMenu, onScores, darkMultiplier }: Props) {
       </button>
 
       <div
-        className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line/10 bg-chip pl-1.5 pr-3"
+        className="flex h-11 shrink-0 items-center gap-2 rounded-full pl-1.5 pr-3 transition-colors duration-500"
+        style={{
+          background: `color-mix(in srgb, ${tint} 10%, rgb(255 255 255 / 0.04))`,
+          boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${tint} 28%, transparent)`,
+        }}
         title={trumpLabel}
         aria-label={trumpLabel}
       >
@@ -90,26 +100,35 @@ export function Hud({ game, onMenu, onScores, darkMultiplier }: Props) {
             animate={{ rotateY: 0, opacity: 1 }}
             exit={{ rotateY: -90, opacity: 0 }}
             transition={{ duration: 0.35 }}
-            className="grid h-8 w-8 place-items-center rounded-full bg-card shadow-inner"
+            className="grid h-8 w-8 place-items-center rounded-full"
+            style={{
+              background: `color-mix(in srgb, ${tint} 16%, transparent)`,
+              filter: game.trump ? `drop-shadow(0 0 8px color-mix(in srgb, ${tint} 45%, transparent))` : undefined,
+            }}
           >
             {game.trump ? (
-              <SuitIcon suit={game.trump} size={18} />
+              <SuitIcon suit={game.trump} size={19} onDark />
             ) : darkHidden ? (
-              <span className="font-display text-lg font-black text-suit-black">?</span>
+              <span className="font-display text-lg font-black text-fg/80">?</span>
             ) : sevenNoTrump ? (
-              <span className="flex items-center text-[13px] font-black leading-none text-suit-black">
-                7<SuitIcon suit="S" size={11} />
+              <span className="flex items-center text-[13px] font-black leading-none text-fg/85">
+                7<SuitIcon suit="S" size={11} onDark />
               </span>
             ) : (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-suit-black)" strokeWidth="2.4" strokeLinecap="round">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-fg-muted)" strokeWidth="2.4" strokeLinecap="round">
                 <circle cx="12" cy="12" r="8" />
                 <path d="M6.5 6.5l11 11" />
               </svg>
             )}
           </motion.span>
         </AnimatePresence>
-        <span className="hidden text-[11px] font-medium leading-tight text-fg-muted min-[380px]:inline">
-          {game.trump ? 'Козир' : darkHidden ? 'Козир?' : sevenNoTrump ? 'без козиря' : 'Без коз.'}
+        <span className="hidden flex-col leading-none min-[380px]:flex">
+          <span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-fg-muted">
+            {game.trump || darkHidden ? 'Козир' : sevenNoTrump ? '7♠ · козиря' : 'Козиря'}
+          </span>
+          <span className="mt-[3px] text-[12.5px] font-bold" style={{ color: game.trump ? tint : 'var(--color-fg)' }}>
+            {game.trump ? SUIT_NAME[game.trump] : darkHidden ? 'наосліп' : 'немає'}
+          </span>
         </span>
       </div>
     </header>
