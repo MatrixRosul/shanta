@@ -11,7 +11,9 @@ import { ScoreTable } from '../components/Scoreboard'
 import { avatarIdOf, ModeIcons, PlaceBadge, placeLabel } from '../components/profile'
 import { MODES } from '../components/modes'
 import { navigate } from '../lib/router'
-import { TopBar } from './Profile'
+import { PageHeader } from '../components/ui/PageHeader'
+
+const PAGE = 'max-w-2xl px-4 sm:px-6 lg:max-w-3xl lg:px-8'
 
 export function GameDetailScreen({ id }: { id: string }) {
   const [g, setG] = useState<GameDetail | null>(null)
@@ -43,8 +45,21 @@ export function GameDetailScreen({ id }: { id: string }) {
 
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
-      <div className="mx-auto w-full max-w-2xl px-4 pb-[calc(env(safe-area-inset-bottom)+32px)] sm:px-6 lg:max-w-3xl lg:px-8">
-        <TopBar title={g ? `Партія ${g.code}` : 'Партія'} back="/me" />
+      <PageHeader
+        title={g ? `Партія ${g.code}` : 'Партія'}
+        back="/me"
+        container={PAGE}
+        subtitle={g ? `${fmtWhen(g.finished_at)} · ${fmtDuration(g.started_at, g.finished_at)}` : undefined}
+        right={
+          g && (
+            <span className="flex shrink-0 items-center gap-1.5 text-sm font-semibold text-fg lg:text-[15px]">
+              <PlaceBadge place={g.my_place} size={22} />
+              {placeLabel(g.my_place)} · {fmtScore(g.my_score)}
+            </span>
+          )
+        }
+      />
+      <div className={`mx-auto w-full pb-[calc(env(safe-area-inset-bottom)+32px)] pt-2 ${PAGE}`}>
         {error ? (
           <div className="glass mt-6 rounded-panel p-8 text-center">
             <div className="font-display text-lg font-extrabold text-fg">{error}</div>
@@ -72,16 +87,6 @@ function Detail({ g }: { g: GameDetail }) {
   const cfg = g.config
   return (
     <>
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 px-1 text-sm text-fg-muted">
-        <span>
-          {fmtWhen(g.finished_at)} · {fmtDuration(g.started_at, g.finished_at)}
-        </span>
-        <span className="flex items-center gap-1.5 font-semibold text-fg">
-          <PlaceBadge place={g.my_place} size={22} />
-          {placeLabel(g.my_place)} · {fmtScore(g.my_score)}
-        </span>
-      </div>
-
       <Podium players={g.players} game={g} />
 
       <Section title="Карта партії" aside={`${g.deals_total} ${plural(g.deals_total, 'роздача', 'роздачі', 'роздач')}`}>

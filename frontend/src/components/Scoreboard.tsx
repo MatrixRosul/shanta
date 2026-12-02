@@ -115,7 +115,7 @@ export function ScoreTable({ columns, history }: { columns: ScoreColumn[]; histo
                         {signed(r.points)}
                       </div>
                       <div className="text-[10px] text-fg/40">
-                        {modeHasBids(h.mode) ? `${r.bid ?? '–'}/${r.taken}` : `взяв ${r.taken}`} · {fmtScore(r.total)}
+                        {modeHasBids(h.mode) ? `${r.taken}/${r.bid ?? '–'}` : `${r.taken}`} · {fmtScore(r.total)}
                       </div>
                     </td>
                   )

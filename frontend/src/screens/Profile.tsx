@@ -1,10 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { PageHeader } from '../components/ui/PageHeader'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, getBackend } from '../api'
 import type { GameSummary, Stats } from '../protocol'
 import { useAuth } from '../store/auth'
 import { useGame } from '../store/game'
-import { navigate } from '../lib/router'
 import { fmtSince, plural } from '../lib/format'
 import { createAndOpenRoom, logout } from '../lib/account'
 import { Avatar } from '../components/ui/Avatar'
@@ -15,23 +15,7 @@ import { Sticker } from '../components/stickers'
 
 const PAGE = 10
 
-export function TopBar({ title, back = '/', right }: { title: string; back?: string; right?: ReactNode }) {
-  return (
-    <div className="sticky top-0 z-30 -mx-4 mb-2 flex items-center gap-2 bg-dusk/80 px-2 pb-2 pt-[calc(env(safe-area-inset-top)+8px)] backdrop-blur-md sm:-mx-6 sm:px-4 lg:-mx-8 lg:px-6">
-      <button
-        onClick={() => navigate(back)}
-        aria-label="Назад"
-        className="grid h-11 w-11 place-items-center rounded-full text-fg-muted transition hover:bg-haze/5 hover:text-fg"
-      >
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m15 5-7 7 7 7" />
-        </svg>
-      </button>
-      <h1 className="min-w-0 flex-1 truncate font-display text-lg font-extrabold text-fg">{title}</h1>
-      {right}
-    </div>
-  )
-}
+const COLUMN = 'max-w-2xl px-4 sm:px-6 lg:max-w-5xl lg:px-8'
 
 export function ProfileScreen() {
   const user = useAuth((s) => s.user)
@@ -96,15 +80,16 @@ export function ProfileScreen() {
 
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
-      <div className="mx-auto w-full max-w-2xl px-4 pb-[calc(env(safe-area-inset-bottom)+32px)] sm:px-6 lg:max-w-5xl lg:px-8">
-        <TopBar
-          title="Профіль"
-          right={
-            <Button size="sm" variant="ghost" onClick={() => void logout()}>
-              Вийти
-            </Button>
-          }
-        />
+      <PageHeader
+        title="Профіль"
+        container={COLUMN}
+        right={
+          <Button size="sm" variant="ghost" onClick={() => void logout()}>
+            Вийти
+          </Button>
+        }
+      />
+      <div className={`mx-auto w-full pb-[calc(env(safe-area-inset-bottom)+32px)] pt-2 ${COLUMN}`}>
 
         <motion.header
           initial={{ opacity: 0, y: 10 }}

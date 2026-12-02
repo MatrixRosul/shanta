@@ -93,7 +93,7 @@ function PlayerStack({ players, size }: { players: ActiveRoom['players']; size: 
 }
 
 /** Home: prominent cards above everything else. */
-export function ActiveRoomsHero() {
+export function ActiveRoomsHero({ grid }: { grid?: boolean } = {}) {
   const { rooms, loading, drop } = useActiveRooms()
   const { busy, rejoin } = useRejoin(drop)
   const hero = rooms?.length === 1 && rooms[0].status === 'playing'
@@ -118,7 +118,7 @@ export function ActiveRoomsHero() {
             </span>
             <h2 className="font-display text-base font-extrabold text-fg">{hero ? 'Гра чекає на тебе' : 'Активні ігри'}</h2>
           </div>
-          <div className="flex flex-col gap-3 pb-4">
+          <div className={grid && rooms.length > 1 ? 'grid grid-cols-2 gap-3 pb-4' : 'flex flex-col gap-3 pb-4'}>
             {rooms.map((r, i) => (
               <motion.div
                 key={r.code}

@@ -10,8 +10,9 @@ import type { HistoryEntry, ModeType } from '../protocol'
 import type { DealSpec } from '../lib/schedule'
 import { MODES, ModeIcon } from './modes'
 import { plural, signed } from '../lib/format'
+import { useElementSize, useViewport } from '../lib/hooks'
 
-type Variant = 'strip' | 'compact' | 'full' | 'preview' | 'hero'
+type Variant = 'strip' | 'stripLg' | 'compact' | 'full' | 'preview' | 'hero'
 
 interface Props {
   schedule: DealSpec[]
@@ -75,6 +76,7 @@ const SIZES: Record<Variant, { w: number; h: number; bar: number; fs: number; ga
   hero: { w: 32, h: 32, bar: 22, fs: 14, gap: 4 },
   full: { w: 26, h: 26, bar: 16, fs: 12, gap: 3 },
   strip: { w: 20, h: 20, bar: 8, fs: 11, gap: 2 },
+  stripLg: { w: 29, h: 29, bar: 12, fs: 13, gap: 3 },
   compact: { w: 16, h: 16, bar: 0, fs: 9, gap: 2 },
 }
 
@@ -92,8 +94,21 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
   }, [history, mySeat])
 
   const reduce = useReducedMotion()
-  const scrolls = variant === 'strip' || variant === 'compact'
-  const z = SIZES[variant]
+  const scrolls = variant === 'strip' || variant === 'stripLg' || variant === 'compact'
+  const big = useViewport().w >= 1024
+  const [fitRef, fitSize] = useElementSize<HTMLDivElement>()
+  const base = variant === 'full' && big ? SIZES.hero : SIZES[variant]
+  // Wrapping variants: shrink chips (down to 22px) so a short match fits on one line instead of wrapping a tail.
+  const z = useMemo(() => {
+    if (scrolls || !fitSize.width) return base
+    const dividers = units.filter((u) => u.kind === 'divider').length
+    const peaks = units.filter((u) => u.kind === 'peak').length
+    const n = schedule.length
+    const w = Math.floor((fitSize.width - (n - 1) * base.gap - dividers * 18 - peaks * 8) / n)
+    if (w >= base.w || w < 22) return base
+    const k = w / base.w
+    return { ...base, w, h: w, bar: Math.round(base.bar * k), fs: Math.max(11, Math.round(base.fs * k)) }
+  }, [base, scrolls, fitSize.width, units, schedule.length])
   const scroller = useRef<HTMLDivElement>(null)
   const [picked, setPicked] = useState<number | null>(null)
 
@@ -131,6 +146,8 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
   const renderChip = ({ index, spec, key }: Chip) => {
     const def = MODES[spec.mode]
     const done = finished || (current >= 0 && index < current)
+    // A finished match (game detail) keeps full colour; only an ongoing one dims the past.
+    const dim = done && !finished
     const cur = !finished && index === current
     const pts = myPts.get(index)
     const label = spec.mode === 'standard' ? String(spec.hand_size) : def.letter
@@ -153,7 +170,7 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
           ) : (
             <span
               className="mb-[3px] rounded-full"
-              style={{ width: z.w >= 32 ? 7 : z.w > 20 ? 6 : 4, height: barH, borderRadius: 3, background: def.tint, opacity: done ? 0.25 : 0.6 }}
+              style={{ width: z.w >= 32 ? 7 : z.w > 20 ? 6 : 4, height: barH, borderRadius: 3, background: def.tint, opacity: dim ? 0.25 : 0.6 }}
             />
           ))}
         <button
@@ -169,12 +186,12 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
             height: z.h,
             borderRadius: z.h <= 16 ? 5 : 8,
             fontSize: z.fs,
-            color: cur ? 'var(--color-accent-fg)' : done ? 'var(--color-fg-muted)' : def.tint,
-            opacity: done ? 0.5 : 1,
-            background: cur ? 'var(--color-accent)' : done ? 'rgb(255 255 255 / .05)' : `color-mix(in srgb, ${def.tint} 10%, transparent)`,
+            color: cur ? 'var(--color-accent-fg)' : dim ? 'var(--color-fg-muted)' : def.tint,
+            opacity: dim ? 0.5 : 1,
+            background: cur ? 'var(--color-accent)' : dim ? 'rgb(255 255 255 / .05)' : `color-mix(in srgb, ${def.tint} 10%, transparent)`,
             boxShadow: cur
               ? '0 0 0 2px var(--color-accent-hi), 0 0 14px 2px color-mix(in srgb, var(--color-accent) 60%, transparent)'
-              : done
+              : dim
                 ? undefined
                 : `inset 0 0 0 1.5px color-mix(in srgb, ${def.tint} 38%, transparent)`,
           }}
@@ -208,6 +225,12 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
       glued.push({ kind: 'glue', a: u, b: units[i + 1], key: `g:${u.key}` })
       i++
     } else glued.push(u)
+  }
+  // No widows: the last unit never sits alone on a new line.
+  if (!scrolls && glued.length > 2) {
+    const last = glued[glued.length - 1]
+    const prev = glued[glued.length - 2]
+    if (last.kind !== 'glue' && prev.kind !== 'glue') glued.splice(-2, 2, { kind: 'glue', a: prev, b: last, key: `w:${last.key}` })
   }
 
   const body = (
@@ -307,7 +330,7 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
     )
 
   return (
-    <div>
+    <div ref={fitRef}>
       {body}
       {variant === 'full' && (
         <div className="mt-2.5 min-h-[18px] text-xs text-fg-muted">{picked != null ? detail(picked) : current >= 0 ? detail(current) : ''}</div>

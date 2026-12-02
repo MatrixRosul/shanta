@@ -21,6 +21,8 @@ interface Props {
   fan?: boolean
   /** Which side of the avatar the taken-tricks pile grows to. */
   pileSide?: 'left' | 'right'
+  /** Desktop scale for the name / bid / score labels. */
+  ui?: number
 }
 
 function MiniFan({ count, w }: { count: number; w: number }) {
@@ -59,11 +61,27 @@ export function FirstBadge() {
   )
 }
 
-export function Seat({ player, seat, avatar, active, deadline, totalSeconds, hasBids, showCards, isFirst, compact, fan = true, pileSide = 'right' }: Props) {
+export function Seat({ player, seat, avatar, active, deadline, totalSeconds, hasBids, showCards, isFirst, compact, fan = true, pileSide = 'right', ui = 1 }: Props) {
   const name = player?.name ?? '—'
   const offline = player ? !player.connected && !player.is_bot : false
+  const labels = (
+    <>
+      <div
+        className={`mt-1.5 max-w-full truncate text-center font-medium leading-tight ${compact ? 'text-[12px]' : 'text-sm'} ${
+          active ? 'text-accent-hi' : offline ? 'text-fg/40' : 'text-fg/85'
+        }`}
+      >
+        {name}
+      </div>
+      <div className="mt-1 flex items-center gap-1">
+        <BidBadge bid={seat.bid} taken={seat.taken} hasBids={hasBids} />
+        <span className={`tabular text-fg-muted ${compact ? 'text-[11px]' : 'text-xs'}`}>{fmtScore(seat.score)}</span>
+      </div>
+      {offline && <div className="mt-0.5 text-[10px] uppercase tracking-wider text-loss/80">офлайн</div>}
+    </>
+  )
   return (
-    <div className={`flex flex-col items-center ${compact ? "w-[84px]" : "w-[120px]"}`}>
+    <div className={`flex flex-col items-center ${compact ? 'w-[84px]' : 'w-[120px]'}`} style={ui !== 1 ? { width: 120 * ui } : undefined}>
       <div className="relative" style={{ width: avatar, height: avatar }}>
         {fan && showCards && seat.card_count > 0 && <MiniFan count={seat.card_count} w={Math.round(avatar * 0.38)} />}
         <div className="relative">
@@ -78,18 +96,13 @@ export function Seat({ player, seat, avatar, active, deadline, totalSeconds, has
           </span>
         )}
       </div>
-      <div
-        className={`mt-1.5 max-w-full truncate text-center font-medium leading-tight ${compact ? 'text-[12px]' : 'text-sm'} ${
-          active ? 'text-accent-hi' : offline ? 'text-fg/40' : 'text-fg/85'
-        }`}
-      >
-        {name}
-      </div>
-      <div className="mt-1 flex items-center gap-1">
-        <BidBadge bid={seat.bid} taken={seat.taken} hasBids={hasBids} />
-        <span className={`tabular text-fg-muted ${compact ? 'text-[11px]' : 'text-xs'}`}>{fmtScore(seat.score)}</span>
-      </div>
-      {offline && <div className="mt-0.5 text-[10px] uppercase tracking-wider text-loss/80">офлайн</div>}
+      {ui !== 1 ? (
+        <div className="flex max-w-full flex-col items-center" style={{ zoom: ui }}>
+          {labels}
+        </div>
+      ) : (
+        labels
+      )}
     </div>
   )
 }

@@ -56,7 +56,7 @@ export function DealResults({ game, players, me }: Props) {
                     <Avatar id={p?.user_id ?? pid} name={p?.name ?? '?'} size={28} />
                     <span className="min-w-0 flex-1 truncate text-sm">{p?.name ?? '—'}</span>
                     <span className="text-xs text-fg/45 tabular">
-                      {modeHasBids(last.mode) ? `${r.bid ?? '–'}/${r.taken}` : `взяв ${r.taken}`}
+                      {modeHasBids(last.mode) ? `${r.taken}/${r.bid ?? '–'}` : `${r.taken}`}
                     </span>
                     <CountUp
                       value={r.points}

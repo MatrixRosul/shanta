@@ -196,10 +196,21 @@ export function GameScreen({ room }: { room: RoomState }) {
 
   return (
     <div className="felt fixed inset-0 flex select-none flex-col overflow-hidden px-safe" style={{ touchAction: 'none' }}>
-      <Hud game={game} onMenu={() => setPanel('menu')} onScores={() => setPanel('scores')} darkMultiplier={room.config.dark_multiplier} />
+      <div className="relative z-30" style={sizes.desktop ? { zoom: sizes.ui } : undefined}>
+        <Hud game={game} onMenu={() => setPanel('menu')} onScores={() => setPanel('scores')} darkMultiplier={room.config.dark_multiplier} />
+      </div>
       {game.schedule?.length > 0 && (
-        <div className={`relative z-20 mx-auto w-full px-1 ${sizes.landscape ? 'max-w-[520px]' : 'max-w-[720px]'}`}>
-          <Roadmap schedule={game.schedule} current={game.deal_index} history={game.history} mySeat={mySeat} variant={sizes.landscape ? 'compact' : 'strip'} />
+        <div
+          className={`relative z-20 mx-auto w-full px-1 ${sizes.landscape ? 'max-w-[520px]' : sizes.desktop ? 'max-w-[1040px] pt-1' : 'max-w-[720px]'}`}
+          style={sizes.desktop && sizes.ui > 1.25 ? { zoom: sizes.ui / 1.25 } : undefined}
+        >
+          <Roadmap
+            schedule={game.schedule}
+            current={game.deal_index}
+            history={game.history}
+            mySeat={mySeat}
+            variant={sizes.landscape ? 'compact' : sizes.desktop ? 'stripLg' : 'strip'}
+          />
         </div>
       )}
 
@@ -261,6 +272,7 @@ export function GameScreen({ room }: { room: RoomState }) {
                       compact={sizes.compact}
                       fan={!sizes.landscape}
                       pileSide={p.x <= geo.center.x + 1 ? 'right' : 'left'}
+                      ui={sizes.ui}
                     />
                   </motion.div>
                 )
@@ -296,10 +308,17 @@ export function GameScreen({ room }: { room: RoomState }) {
             <ReactionLayer posOf={reactionPos} center={geo.center} compact={sizes.compact} />
           </>
         )}
-        <BidPanel game={game} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
+        {sizes.desktop ? (
+          // Desktop: scale the dock (chips ≈48–55px) without touching its layout.
+          <div className="absolute inset-x-0 bottom-0 z-40 h-0" style={{ zoom: Math.min(1.25, Math.max(1.09, sizes.ui * 0.9)) }}>
+            <BidPanel game={game} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
+          </div>
+        ) : (
+          <BidPanel game={game} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
+        )}
       </div>
 
-      {!sizes.landscape && myStrip}
+      {!sizes.landscape && (sizes.desktop ? <div style={{ zoom: sizes.ui }}>{myStrip}</div> : myStrip)}
 
       {/* ---- my hand ---- */}
       <div

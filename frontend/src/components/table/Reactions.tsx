@@ -210,8 +210,10 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
   }
 
   // Compact picker: 4 memes / 5 stickers per row, so the whole set fits in ~2 rows without scrolling.
-  const memeCell = sheet ? Math.min(76, Math.floor((vp.w - 24 - 3 * 6) / 4) - 4) : 72
-  const cell = sheet ? Math.min(52, Math.floor((vp.w - 24 - 4 * 4) / 5) - 6) : 50
+  // Desktop (≥1024) popover is a bit larger: memes ~96px with 12px captions, stickers ~64px.
+  const big = vp.w >= 1024
+  const memeCell = sheet ? Math.min(76, Math.floor((vp.w - 24 - 3 * 6) / 4) - 4) : big ? 96 : 72
+  const cell = sheet ? Math.min(52, Math.floor((vp.w - 24 - 4 * 4) / 5) - 6) : big ? 64 : 50
   const stickerGrid = (
     <div className="grid grid-cols-5 gap-1">
       {STICKERS.map((s, i) => (
@@ -255,7 +257,7 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
             style={{ width: memeCell + 4 }}
           >
             <MemeThumb id={m.id} size={memeCell} />
-            <span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-[1.15] text-fg/70 group-hover:text-fg">
+            <span className={`line-clamp-2 w-full text-center font-semibold leading-[1.15] text-fg/70 group-hover:text-fg ${big ? 'text-[12px]' : 'text-[10px]'}`}>
               {m.caption}
             </span>
           </motion.button>
