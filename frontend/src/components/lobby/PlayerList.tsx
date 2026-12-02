@@ -30,7 +30,7 @@ export function PlayerList({ room, isHost, onAddBot, onRemove }: Props) {
               }`}
             >
               <span className="w-4 text-center text-xs text-fg/30 tabular">{p.seat + 1}</span>
-              <Avatar id={p.id} name={p.name} size={42} bot={p.is_bot} dim={!p.connected && !p.is_bot} />
+              <Avatar id={p.user_id ?? p.id} name={p.name} size={42} bot={p.is_bot} dim={!p.connected && !p.is_bot} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate font-medium">{p.name}</span>

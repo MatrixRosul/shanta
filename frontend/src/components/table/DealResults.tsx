@@ -53,7 +53,7 @@ export function DealResults({ game, players, me }: Props) {
                     transition={{ delay: 0.15 + i * 0.07 }}
                     className={`flex items-center gap-2.5 rounded-xl px-2 py-1.5 ${pid === me ? 'bg-accent/[0.08]' : ''}`}
                   >
-                    <Avatar id={pid} name={p?.name ?? '?'} size={28} />
+                    <Avatar id={p?.user_id ?? pid} name={p?.name ?? '?'} size={28} />
                     <span className="min-w-0 flex-1 truncate text-sm">{p?.name ?? '—'}</span>
                     <span className="text-xs text-fg/45 tabular">
                       {modeHasBids(last.mode) ? `${r.bid ?? '–'}/${r.taken}` : `взяв ${r.taken}`}

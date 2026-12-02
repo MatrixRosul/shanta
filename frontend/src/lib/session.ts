@@ -5,7 +5,6 @@ export interface StoredSession {
 }
 
 const key = (code: string) => `shanta:session:${code.toUpperCase()}`
-const NAME_KEY = 'shanta:name'
 
 function safe<T>(fn: () => T, fallback: T): T {
   try {
@@ -30,8 +29,6 @@ export const saveSession = (code: string, s: StoredSession) =>
 
 export const clearSession = (code: string) => safe(() => localStorage.removeItem(key(code)), undefined)
 
-export const loadName = () => safe(() => localStorage.getItem(NAME_KEY) ?? '', '')
-export const saveName = (n: string) => safe(() => localStorage.setItem(NAME_KEY, n), undefined)
 
 /** Rooms this browser has sessions for (most recent first is not tracked; sorted by code). */
 export const listSessions = (): { code: string; name: string }[] =>

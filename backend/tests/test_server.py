@@ -1,29 +1,23 @@
 """End-to-end: REST + WebSocket, host plays a full match against bots."""
 
-import pytest
-from fastapi.testclient import TestClient
+import time
 
-import app.rooms as rooms
-from app.main import app
+from tests.conftest import register
 
 
-@pytest.fixture(autouse=True)
-def fast(monkeypatch):
-    monkeypatch.setattr(rooms, "TRICK_PAUSE", 0.001)
-    monkeypatch.setattr(rooms, "DEAL_PAUSE", 0.001)
-    monkeypatch.setattr(rooms, "BOT_DELAY", (0.001, 0.002))
+def test_join_errors(client):
+    c = client
+    h, _ = register(c)
+    assert c.post("/api/rooms/ZZZZZ/join", headers=h).status_code == 404
+    assert c.post("/api/rooms").status_code == 401
 
 
-def test_join_errors():
-    c = TestClient(app)
-    assert c.post("/api/rooms/ZZZZZ/join", json={"name": "x"}).status_code == 404
-    assert c.post("/api/rooms", json={"name": ""}).status_code == 422
-
-
-def test_full_game_vs_bots():
-    c = TestClient(app)
-    s = c.post("/api/rooms", json={"name": "Макс"}).json()
-    friend = c.post(f"/api/rooms/{s['code']}/join", json={"name": "Друг"}).json()
+def test_full_game_vs_bots(client):
+    c = client
+    h1, me = register(c, "Макс")
+    h2, _ = register(c, "Друг")
+    s = c.post("/api/rooms", headers=h1).json()
+    friend = c.post(f"/api/rooms/{s['code']}/join", headers=h2).json()
     assert c.get(f"/api/rooms/{s['code']}").json()["player_count"] == 2
 
     with c.websocket_connect(f"/ws/{s['code']}?token={s['token']}") as ws, \
@@ -66,11 +60,25 @@ def test_full_game_vs_bots():
         assert st["status"] == "finished"
         assert g["winners"] and len(g["history"]) == g["deals_total"] == 23 + 1 + 1
         assert {"bidding", "playing", "trick_complete", "deal_complete", "finished"} <= seen_phases
+        assert st["players"][0]["user_id"] == me["id"]
+
+    # finished game is saved to the host's history (friend was removed before start)
+    for _ in range(50):
+        games = c.get("/api/me/games", headers=h1).json()
+        if games["total"]:
+            break
+        time.sleep(0.05)
+    assert games["total"] == 1
+    g = games["items"][0]
+    assert g["players_count"] == 3 and g["my_seat"] == 0 and g["modes"] == ["standard", "dark", "plus"]
+    assert sum(p["is_bot"] for p in g["players"]) == 2
+    assert c.get("/api/me/games", headers=h2).json()["total"] == 0
 
 
-def test_stickers_whitelist():
-    c = TestClient(app)
-    s = c.post("/api/rooms", json={"name": "Макс"}).json()
+def test_stickers_whitelist(client):
+    c = client
+    h, _ = register(c)
+    s = c.post("/api/rooms", headers=h).json()
     with c.websocket_connect(f"/ws/{s['code']}?token={s['token']}") as ws:
         assert ws.receive_json()["type"] == "state"
         ws.send_json({"type": "react", "sticker": "nope"})

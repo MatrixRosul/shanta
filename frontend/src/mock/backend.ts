@@ -8,6 +8,8 @@ import { ApiError } from '../api/types'
 import type { ClientMessage, MatchConfig, PlayerInfo, RoomInfo, SessionResponse } from '../protocol'
 import { DEFAULT_CONFIG, MockMatch, roomState, sortHand } from './engine'
 import { STICKERS } from '../components/stickers'
+import { accounts, currentUser, placesOf, saveGame, type StoredGame } from './accounts'
+import type { User } from '../protocol'
 
 const BOT_NAMES = ['Остап', 'Марічка', 'Тарас', 'Соломія', 'Богдан', 'Ярина']
 const params = new URLSearchParams(location.search)
@@ -35,10 +37,10 @@ class MockRoom {
     this.code = code
   }
 
-  addPlayer(name: string, bot = false) {
+  addPlayer(name: string, bot = false, userId: string | null = null) {
     const id = `p${idSeq++}`
     const token = `t-${id}-${Math.random().toString(36).slice(2)}`
-    this.players.push({ id, name, seat: this.players.length, is_bot: bot, connected: bot })
+    this.players.push({ id, name, seat: this.players.length, is_bot: bot, connected: bot, user_id: bot ? null : userId })
     this.tokens.set(token, id)
     if (!this.hostId) this.hostId = id
     return { id, token }
@@ -71,12 +73,24 @@ class MockRoom {
     this.tick()
   }
 
+  saved = false
+  startedAt = new Date().toISOString()
+  /** Save the finished match to the (mock) history of every human in it — like the server does. */
+  record() {
+    if (this.saved || !this.match) return
+    this.saved = true
+    saveGame(storedGame(this.match, this.players, this.config, this.code, this.startedAt))
+  }
+
   /** Drive bots, timers and phase transitions after every change. */
   tick() {
     this.clearTimers()
     const m = this.match
     if (m) {
-      if (m.phase === 'finished') this.status = 'finished'
+      if (m.phase === 'finished') {
+        this.status = 'finished'
+        this.record()
+      }
       if (m.phase === 'trick_complete') this.later(1500, () => (m.advance(), this.tick()))
       else if (m.phase === 'deal_complete') this.later(5000, () => (m.advance(), this.tick()))
       else if (m.turn != null) {
@@ -276,31 +290,48 @@ function setupScene(room: MockRoom, myId: string) {
     case 'final':
       fastForward(m, () => m.phase === 'finished', 100000)
       room.status = 'finished'
+      room.record()
       break
   }
 }
 
 export const mockBackend: Backend = {
-  async createRoom(name: string): Promise<SessionResponse> {
+  register: (username, password) => accounts.register(username, password, seedGames),
+  login: accounts.login,
+  logout: accounts.logout,
+  me: accounts.me,
+  updateMe: accounts.updateMe,
+  myGames: accounts.myGames,
+  game: accounts.game,
+
+  async createRoom(): Promise<SessionResponse> {
+    const user = await authed()
     const code = 'DEMO' + String.fromCharCode(65 + Math.floor(Math.random() * 26))
     const room = new MockRoom(code)
     rooms.set(code, room)
-    const { id, token } = room.addPlayer(name)
+    const { id, token } = room.addPlayer(user.display_name, false, user.id)
     setupScene(room, id)
     return { code, player_id: id, token }
   },
-  async joinRoom(code: string, name: string): Promise<SessionResponse> {
+  async joinRoom(code: string): Promise<SessionResponse> {
+    const user = await authed()
     let room = rooms.get(code)
     if (!room) {
       // Unknown code in mock mode → create the room with this code and make me the host.
       room = new MockRoom(code)
       rooms.set(code, room)
-      const { id, token } = room.addPlayer(name)
+      const { id, token } = room.addPlayer(user.display_name, false, user.id)
       setupScene(room, id)
       return { code, player_id: id, token }
     }
+    // Already in this room → the existing session (v2).
+    const existing = room.players.find((p) => p.user_id === user.id)
+    if (existing) {
+      const token = [...room.tokens].find(([, pid]) => pid === existing.id)?.[0]
+      if (token) return { code, player_id: existing.id, token }
+    }
     if (room.players.length >= 6) throw new ApiError(409, 'Кімната повна')
-    const { id, token } = room.addPlayer(name)
+    const { id, token } = room.addPlayer(user.display_name, false, user.id)
     return { code, player_id: id, token }
   },
   async getRoom(code: string): Promise<RoomInfo> {
@@ -335,4 +366,58 @@ export const mockBackend: Backend = {
       },
     }
   },
+}
+
+async function authed(): Promise<User> {
+  await new Promise((r) => setTimeout(r, 120))
+  return currentUser()
+}
+
+function storedGame(m: MockMatch, players: PlayerInfo[], config: MatchConfig, code: string, startedAt: string): StoredGame {
+  const places = placesOf(m.scores)
+  return {
+    id: `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    code,
+    started_at: startedAt,
+    finished_at: new Date().toISOString(),
+    players_count: players.length,
+    deals_total: m.schedule.length,
+    modes: [...config.modes],
+    config: structuredClone(config),
+    schedule: m.schedule.map((d) => ({ mode: d.mode, hand_size: d.size })),
+    history: structuredClone(m.history),
+    players: players
+      .map((p) => ({ seat: p.seat, name: p.name, user_id: p.user_id ?? null, is_bot: p.is_bot, score: m.scores[p.seat], place: places[p.seat] }))
+      .sort((a, b) => a.place - b.place || a.seat - b.seat),
+  }
+}
+
+/** A few finished games for a freshly registered mock user, so the profile has something to show. */
+function seedGames(user: User) {
+  const configs: Partial<MatchConfig>[] = [
+    { modes: ['standard', 'no_trump', 'plus', 'minus', 'dark'] },
+    { modes: ['plus', 'minus'], extra_mode_deals: 2 },
+    { modes: ['standard', 'dark'], max_deal_repeats: 'per_player' },
+    { modes: ['no_trump', 'plus', 'minus', 'dark'], extra_mode_deals: 3 },
+    { modes: ['standard', 'no_trump', 'plus', 'minus', 'dark'] },
+  ]
+  const counts = [4, 3, 5, 2, 6]
+  configs.forEach((c, k) => {
+    const n = counts[k]
+    const config: MatchConfig = { ...DEFAULT_CONFIG, ...c, modes: [...(c.modes ?? DEFAULT_CONFIG.modes)] }
+    const players: PlayerInfo[] = Array.from({ length: n }, (_, i) => ({
+      id: `s${k}${i}`,
+      name: i === 0 ? user.display_name : k === 1 && i === 1 ? 'Оксана' : BOT_NAMES[(i + k) % BOT_NAMES.length],
+      seat: i,
+      is_bot: !(i === 0 || (k === 1 && i === 1)),
+      connected: true,
+      user_id: i === 0 ? user.id : k === 1 && i === 1 ? 'u-friend' : null,
+    }))
+    const m = new MockMatch(n, config)
+    fastForward(m, () => m.phase === 'finished', 200000)
+    const started = Date.now() - [0.3, 5, 26, 30, 24 * 9][k] * 3600_000
+    const g = storedGame(m, players, config, `SEED${'ABCDE'[k]}`, new Date(started).toISOString())
+    g.finished_at = new Date(Math.min(Date.now() - 4 * 60_000, started + (20 + k * 7) * 60_000)).toISOString()
+    saveGame(g)
+  })
 }

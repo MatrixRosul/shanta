@@ -22,6 +22,8 @@ export interface PlayerInfo {
   seat: number
   is_bot: boolean
   connected: boolean
+  /** v2: account id; null for bots. */
+  user_id?: string | null
 }
 
 export interface SeatView {
@@ -108,6 +110,67 @@ export interface RoomInfo {
   code: string
   status: RoomStatus
   player_count: number
+}
+
+// ---- Accounts & game history (v2) ----
+export interface User {
+  id: string
+  username: string
+  display_name: string
+  created_at: string
+}
+
+export interface Stats {
+  games_played: number
+  wins: number
+  best_score: number | null
+  avg_score: number | null
+  avg_place: number | null
+}
+
+export interface AuthResponse {
+  auth_token: string
+  user: User
+}
+
+export interface MeResponse {
+  user: User
+  stats: Stats
+}
+
+export interface GamePlayer {
+  seat: number
+  name: string
+  user_id: string | null
+  is_bot: boolean
+  score: number
+  place: number
+  is_me: boolean
+}
+
+export interface GameSummary {
+  id: string
+  code: string
+  started_at: string
+  finished_at: string
+  players_count: number
+  deals_total: number
+  modes: ModeType[]
+  my_seat: number
+  my_score: number
+  my_place: number
+  players: GamePlayer[]
+}
+
+export interface GameDetail extends GameSummary {
+  config: MatchConfig
+  schedule: { mode: ModeType; hand_size: number }[]
+  history: HistoryEntry[]
+}
+
+export interface GamesPage {
+  items: GameSummary[]
+  total: number
 }
 
 // ---- WebSocket ----

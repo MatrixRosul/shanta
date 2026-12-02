@@ -9,8 +9,11 @@ import os
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
+from app import auth, history
+from app.auth import CurrentUser
+from app.db import close_db, init_db
 from app.rooms import RoomManager
 from games.shanta.match import GameError
 
@@ -24,9 +27,11 @@ async def lifespan(_: FastAPI):
             await asyncio.sleep(600)
             manager.cleanup()
 
+    await init_db()
     task = asyncio.create_task(janitor())
     yield
     task.cancel()
+    await close_db()
 
 
 app = FastAPI(title="Shanta", lifespan=lifespan)
@@ -36,10 +41,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-class NameIn(BaseModel):
-    name: str = Field(min_length=1, max_length=24)
+app.include_router(auth.router)
+app.include_router(history.router)
 
 
 class SessionOut(BaseModel):
@@ -54,10 +57,10 @@ async def health() -> dict:
 
 
 @app.post("/api/rooms")
-async def create_room(body: NameIn) -> SessionOut:
+async def create_room(user: CurrentUser) -> SessionOut:
     room = manager.create()
     async with room.lock:
-        p = room.add_player(body.name)
+        p = room.add_player(user.display_name, user_id=user.id)
     return SessionOut(code=room.code, player_id=p.id, token=p.token)
 
 
@@ -70,13 +73,16 @@ async def room_info(code: str) -> dict:
 
 
 @app.post("/api/rooms/{code}/join")
-async def join_room(code: str, body: NameIn) -> SessionOut:
+async def join_room(code: str, user: CurrentUser) -> SessionOut:
     room = manager.get(code)
     if room is None:
         raise HTTPException(404, "Кімнату не знайдено")
     async with room.lock:
+        existing = room.by_user(user.id)
+        if existing is not None:  # rejoin, e.g. from another device
+            return SessionOut(code=room.code, player_id=existing.id, token=existing.token)
         try:
-            p = room.add_player(body.name)
+            p = room.add_player(user.display_name, user_id=user.id)
         except GameError as e:
             raise HTTPException(409, str(e)) from e
         await room.broadcast()

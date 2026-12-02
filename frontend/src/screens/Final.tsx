@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import type { RoomState } from '../protocol'
 import { mySeatOf, useGame } from '../store/game'
 import { navigate } from '../lib/router'
+import { getBackend } from '../api'
 import { Button } from '../components/ui/Button'
 import { Avatar } from '../components/ui/Avatar'
 import { Sheet } from '../components/ui/Sheet'
@@ -132,7 +133,7 @@ export function FinalScreen({ room }: { room: RoomState }) {
                 <span className={`w-6 text-center font-display text-xl font-black ${win ? 'text-fg' : 'text-fg/35'}`}>
                   {i + 1}
                 </span>
-                <Avatar id={s.player_id} name={p?.name ?? '?'} size={40} bot={p?.is_bot} />
+                <Avatar id={p?.user_id ?? s.player_id} name={p?.name ?? '?'} size={40} bot={p?.is_bot} />
                 <span className="min-w-0 flex-1 truncate font-medium">
                   {p?.name ?? '—'}
                   {s.player_id === room.me && <span className="ml-2 text-xs text-accent-hi/80">ти</span>}
@@ -158,6 +159,9 @@ export function FinalScreen({ room }: { room: RoomState }) {
               Хост може почати нову гру
             </div>
           )}
+          <Button variant="soft" size="lg" className="w-full" onClick={() => void openInProfile(room.code)}>
+            Переглянути в профілі
+          </Button>
           <div className="grid grid-cols-2 gap-2">
             <Button onClick={() => setScores(true)}>Таблиця</Button>
             <Button variant="ghost" onClick={() => navigate('/')}>
@@ -171,4 +175,15 @@ export function FinalScreen({ room }: { room: RoomState }) {
       </Sheet>
     </div>
   )
+}
+
+/** The saved game for this room (it is stored when the match finishes), or the profile if not found yet. */
+async function openInProfile(code: string) {
+  try {
+    const r = await (await getBackend()).myGames(5, 0)
+    const g = r.items.find((x) => x.code.toUpperCase() === code.toUpperCase())
+    navigate(g ? `/games/${encodeURIComponent(g.id)}` : '/me')
+  } catch {
+    navigate('/me')
+  }
 }

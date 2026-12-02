@@ -20,3 +20,8 @@ export const MOCK_ENABLED: boolean = (() => {
   if (q.has('mock')) sessionStorage.setItem('shanta:mock', '1')
   return sessionStorage.getItem('shanta:mock') === '1'
 })()
+
+/** Storage keys for the login session. Mock mode uses its own keys so a fake token
+ *  never reaches the real backend (that caused spurious logouts in dev). */
+export const AUTH_TOKEN_KEY = MOCK_ENABLED ? 'shanta:mock:auth' : 'shanta:auth'
+export const AUTH_USER_KEY = MOCK_ENABLED ? 'shanta:mock:user' : 'shanta:user'

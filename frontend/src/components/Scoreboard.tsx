@@ -1,5 +1,5 @@
 import { fmtScore } from '../lib/format'
-import type { GameView, PlayerInfo } from '../protocol'
+import type { GameView, HistoryEntry, PlayerInfo } from '../protocol'
 import { MODE_NAME, modeHasBids } from '../lib/cards'
 import { SuitIcon } from './cards/SuitIcon'
 import { signed } from '../lib/format'
@@ -13,13 +13,26 @@ interface Props {
   me: string
 }
 
-export function Scoreboard({ game, players, me }: Props) {
-  const seats = game.seats
-  const nameOf = (seat: number) => players.find((p) => p.seat === seat)?.name ?? `#${seat + 1}`
-  const leader = Math.max(...seats.map((s) => s.score))
-  const history = game.history
+export interface ScoreColumn {
+  seat: number
+  /** Avatar colour seed. */
+  id: string
+  name: string
+  score: number
+  bot?: boolean
+  me?: boolean
+}
 
-  const mySeat = seats.find((s) => s.player_id === me)?.seat
+export function Scoreboard({ game, players, me }: Props) {
+  const nameOf = (seat: number) => players.find((p) => p.seat === seat)?.name ?? `#${seat + 1}`
+  const columns: ScoreColumn[] = game.seats.map((s) => ({
+    seat: s.seat,
+    id: players.find((p) => p.seat === s.seat)?.user_id ?? s.player_id,
+    name: nameOf(s.seat),
+    score: s.score,
+    me: s.player_id === me,
+  }))
+  const mySeat = game.seats.find((s) => s.player_id === me)?.seat
   return (
     <>
       {game.schedule?.length > 0 && (
@@ -28,12 +41,23 @@ export function Scoreboard({ game, players, me }: Props) {
             schedule={game.schedule}
             current={game.deal_index}
             finished={game.phase === 'finished'}
-            history={history}
+            history={game.history}
             mySeat={mySeat}
             variant="full"
           />
         </div>
       )}
+      <ScoreTable columns={columns} history={game.history} />
+    </>
+  )
+}
+
+/** Per-deal score table (points, bid/taken, running total) with a sticky first column. */
+export function ScoreTable({ columns, history }: { columns: ScoreColumn[]; history: HistoryEntry[] }) {
+  const seats = columns
+  const leader = Math.max(...seats.map((s) => s.score))
+  return (
+    <>
       <div className="-mx-5 overflow-x-auto px-5 no-scrollbar">
         <table className="w-full min-w-max border-separate border-spacing-0 text-sm tabular">
           <thead>
@@ -44,11 +68,9 @@ export function Scoreboard({ game, players, me }: Props) {
               {seats.map((s) => (
                 <th key={s.seat} className="min-w-[66px] px-1.5 pb-3 align-bottom">
                   <div className="flex flex-col items-center gap-1">
-                    <Avatar id={s.player_id} name={nameOf(s.seat)} size={30} />
-                    <span
-                      className={`max-w-[84px] truncate text-xs font-medium ${s.player_id === me ? 'text-accent-hi' : 'text-fg/80'}`}
-                    >
-                      {nameOf(s.seat)}
+                    <Avatar id={s.id} name={s.name} size={30} bot={s.bot} />
+                    <span className={`max-w-[84px] truncate text-xs font-medium ${s.me ? 'text-accent-hi' : 'text-fg/80'}`}>
+                      {s.name}
                     </span>
                   </div>
                 </th>

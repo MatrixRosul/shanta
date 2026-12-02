@@ -67,7 +67,7 @@ export function Seat({ player, seat, avatar, active, deadline, totalSeconds, has
       <div className="relative" style={{ width: avatar, height: avatar }}>
         {fan && showCards && seat.card_count > 0 && <MiniFan count={seat.card_count} w={Math.round(avatar * 0.38)} />}
         <div className="relative">
-          <Avatar id={seat.player_id} name={name} size={avatar} bot={player?.is_bot} dim={offline} />
+          <Avatar id={player?.user_id ?? seat.player_id} name={name} size={avatar} bot={player?.is_bot} dim={offline} />
           <TurnRing size={avatar} active={active} deadline={deadline} totalSeconds={totalSeconds} />
         </div>
         {isFirst && <FirstBadge />}

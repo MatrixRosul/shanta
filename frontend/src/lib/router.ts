@@ -21,10 +21,19 @@ export function usePath(): string {
   )
 }
 
-export type Route = { name: 'home' } | { name: 'room'; code: string }
+export type Route =
+  | { name: 'home' }
+  | { name: 'room'; code: string }
+  | { name: 'login' }
+  | { name: 'profile' }
+  | { name: 'game'; id: string }
 
 export function matchRoute(path: string): Route {
   const m = /^\/r\/([A-Za-z0-9]{3,12})\/?$/.exec(path)
   if (m) return { name: 'room', code: m[1].toUpperCase() }
+  if (/^\/login\/?$/.test(path)) return { name: 'login' }
+  if (/^\/me\/?$/.test(path)) return { name: 'profile' }
+  const g = /^\/games\/([^/]+)\/?$/.exec(path)
+  if (g) return { name: 'game', id: decodeURIComponent(g[1]) }
   return { name: 'home' }
 }

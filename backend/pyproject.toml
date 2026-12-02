@@ -4,7 +4,11 @@ version = "0.1.0"
 description = "Card games platform backend (Shanta and more)"
 requires-python = ">=3.12"
 dependencies = [
+    "aiosqlite>=0.22.1",
+    "argon2-cffi>=25.1.0",
+    "asyncpg>=0.32.0",
     "fastapi>=0.165.0",
+    "sqlalchemy[asyncio]>=2",
     "uvicorn[standard]>=0.55.0",
 ]
 

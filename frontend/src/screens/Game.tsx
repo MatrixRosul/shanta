@@ -167,7 +167,7 @@ export function GameScreen({ room }: { room: RoomState }) {
   const myStrip = (
       <div className={`relative z-30 flex items-center gap-2.5 ${sizes.landscape ? 'px-1' : 'px-3 pb-1 pt-1 sm:px-5'}`}>
         <div className="relative">
-          <Avatar id={room.me} name={playerBySeat(mySeat)?.name ?? 'Я'} size={sizes.compact ? 36 : 44} />
+          <Avatar id={playerBySeat(mySeat)?.user_id ?? room.me} name={playerBySeat(mySeat)?.name ?? 'Я'} size={sizes.compact ? 36 : 44} />
           <TurnRing
             size={sizes.compact ? 36 : 44}
             active={myTurn && (game.phase === 'bidding' || game.phase === 'playing')}
@@ -352,6 +352,7 @@ export function GameScreen({ room }: { room: RoomState }) {
         <div className="space-y-2">
           <MenuItem onClick={() => setPanel('scores')} title="Таблиця очок" hint="Історія всіх роздач" />
           <MenuItem onClick={() => setPanel('rules')} title="Правила" hint="Коротка шпаргалка" />
+          <MenuItem onClick={() => navigate('/me')} title="Мій профіль" hint="Статистика та історія ігор" />
           <MenuItem onClick={() => setPanel('leave')} title="Вийти з кімнати" hint={`Код ${room.code}`} danger />
         </div>
       </Sheet>

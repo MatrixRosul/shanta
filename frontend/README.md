@@ -61,6 +61,15 @@ src/
   mock/                  dev-only engine + fake backend
 ```
 
+## Accounts (v2)
+
+Login/registration (`/login`), profile (`/me`) and saved games (`/games/:id`) follow "Акаунти та історія ігор (v2)"
+in `docs/protocol.md`. The auth token lives in `localStorage["shanta:auth"]` (`src/store/auth.ts`) and is sent as
+`Authorization: Bearer …` on every REST call (`src/api/rest.ts`). Any 401 outside `/api/auth/*` clears the session and
+opens `/login`; the page the user wanted (e.g. an invite `/r/CODE`) is remembered and opened after login. The player
+name in rooms is the account's `display_name`. In mock mode `src/mock/accounts.ts` fakes the whole API (persisted in
+localStorage); a new mock user gets 5 finished games, and finished mock matches are added to the history.
+
 ## Stickers
 
 Reactions are stickers (`{"type":"react","sticker":"<id>"}` → `{"type":"reaction","player_id","sticker"}`).

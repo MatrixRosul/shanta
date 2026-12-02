@@ -5,7 +5,8 @@
 ## Стек
 - Frontend: React + TypeScript + Vite, Tailwind v4, Framer Motion (`frontend/`). Mobile-first, PWA-ready. Мова UI — українська.
 - Backend: Python, FastAPI + WebSocket, in-memory кімнати (`backend/`), керування залежностями — `uv`.
-- Деплой (план): фронт — Vercel; бекенд — Railway/Fly (Vercel не тримає WebSocket); PostgreSQL — Neon/Supabase (акаунти, історія — ще не зроблено).
+- БД: SQLAlchemy 2 async; локально SQLite, у проді PostgreSQL (`DATABASE_URL`). Акаунти — логін+пароль (argon2), bearer-токени сесій; завершені партії зберігаються в історію.
+- Деплой (план): фронт — Vercel; бекенд — Railway/Fly (Vercel не тримає WebSocket); PostgreSQL — Supabase/Neon.
 
 ## Джерела правди
 - Правила Шанти: `docs/rules/shanta.md`. Будь-яка зміна правил — спершу в документ, потім код + тест.

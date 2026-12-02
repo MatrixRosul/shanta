@@ -119,3 +119,79 @@ type GameView = {
 Id стікерів (сервер приймає лише їх): `yes` «Є!», `lol` «Ха-ха», `wow` «Ого!», `cry` «Недобір…», `sweat` «Перебір», `seven` «7♠ моя»,
 `dark` «Темню», `trump` «Козир!», `hurry` «Ну ходи вже», `clap` «Респект», `facepalm` «Ой-йой», `luck` «Щастить!».
 Додаючи стікер — онови `STICKERS` у `backend/app/rooms.py` і пак у фронтенді.
+
+---
+
+# Акаунти та історія ігор (v2)
+
+Вхід — логін + пароль, без підтверджень. Сервер видає **токен сесії** (`auth_token`), клієнт зберігає його в
+`localStorage["shanta:auth"]` і шле в кожному REST-запиті: `Authorization: Bearer <auth_token>`.
+Створювати кімнату й приєднуватись можна **лише залогіненим** (інакше 401). Токен кімнати (`token`) і WebSocket — як раніше.
+
+Помилки: `{"detail": "текст українською"}`; 400 — валідація, 401 — не залогінений/невірний токен,
+403 — немає доступу, 404 — не знайдено, 409 — логін зайнятий, 429 — забагато спроб входу.
+
+## Типи
+
+```ts
+type User = { id: string; username: string; display_name: string; created_at: string /* ISO */ }
+
+type Stats = {
+  games_played: number
+  wins: number                 // місце 1 (включно з нічиєю за 1 місце)
+  best_score: number | null
+  avg_score: number | null     // округлено до цілого
+  avg_place: number | null     // 1 знак після коми
+}
+
+type GamePlayer = {
+  seat: number
+  name: string                 // ім'я в момент гри
+  user_id: string | null       // null для ботів
+  is_bot: boolean
+  score: number
+  place: number                // 1 = переможець (нічия → однакове місце)
+  is_me: boolean
+}
+
+type GameSummary = {
+  id: string
+  code: string                 // код кімнати
+  started_at: string
+  finished_at: string
+  players_count: number
+  deals_total: number
+  modes: ModeType[]            // увімкнені режими по порядку
+  my_seat: number
+  my_score: number
+  my_place: number
+  players: GamePlayer[]        // відсортовано за місцем
+}
+
+type GameDetail = GameSummary & {
+  config: MatchConfig
+  schedule: { mode: ModeType; hand_size: number }[]
+  history: GameView["history"]   // повна історія роздач (як у GameView)
+}
+```
+
+## REST
+
+| Метод | Шлях | Тіло | Відповідь |
+|---|---|---|---|
+| POST | `/api/auth/register` | `{username, password}` | `{auth_token, user: User}` · 409 якщо логін зайнятий |
+| POST | `/api/auth/login` | `{username, password}` | `{auth_token, user: User}` · 401 невірні дані · 429 |
+| POST | `/api/auth/logout` | — | `{ok: true}` (токен стає недійсним) |
+| GET | `/api/me` | — | `{user: User, stats: Stats}` |
+| PATCH | `/api/me` | `{display_name}` | `{user: User}` |
+| GET | `/api/me/games?limit=20&offset=0` | — | `{items: GameSummary[], total: number}` (нові спершу) |
+| GET | `/api/games/{id}` | — | `GameDetail` · 403 якщо ти не грав у цій партії |
+| POST | `/api/rooms` | — (тіло ігнорується) | `{code, player_id, token}` · ім'я гравця = `display_name` |
+| POST | `/api/rooms/{code}/join` | — | `{code, player_id, token}`. Якщо ти **вже** в цій кімнаті — повертає твою існуючу сесію (можна перепідключитися з іншого пристрою навіть під час гри) |
+
+Правила: логін 3–20 символів (літери будь-якої мови, цифри, `_`, `.`, `-`), регістр не важливий для унікальності;
+пароль 6–128 символів; `display_name` 1–24 символи (за замовчуванням = логін).
+
+`RoomState.players[]` отримує поле `user_id: string | null`.
+
+Партія зберігається в історію автоматично, коли переходить у `finished` (для всіх людей у ній; боти — лише як суперники в таблиці).

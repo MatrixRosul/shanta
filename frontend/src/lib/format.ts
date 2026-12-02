@@ -32,3 +32,31 @@ export function haptic(ms = 12) {
 }
 
 export const fmtScore = (n: number) => (n < 0 ? `−${Math.abs(n)}` : String(n))
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
+
+/** "щойно", "12 хв тому", "сьогодні, 18:40", "вчора, 21:05", "3 бер., 18:40", "3 бер. 2025". */
+export function fmtWhen(iso: string, now = new Date()): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const diff = (now.getTime() - d.getTime()) / 60000
+  if (diff >= 0 && diff < 1) return 'щойно'
+  if (diff >= 0 && diff < 60) return `${Math.floor(diff)} хв тому`
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  if (sameDay(d, now)) return `сьогодні, ${time}`
+  const y = new Date(now)
+  y.setDate(now.getDate() - 1)
+  if (sameDay(d, y)) return `вчора, ${time}`
+  const date = d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' })
+  return d.getFullYear() === now.getFullYear() ? `${date}, ${time}` : `${date} ${d.getFullYear()}`
+}
+
+/** "2 грудня 2026" (genitive month, as in "з 2 грудня 2026"). */
+export const fmtSince = (iso: string) =>
+  new Date(iso).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*р\.?$/, '')
+
+export function fmtDuration(fromIso: string, toIso: string): string {
+  const m = Math.max(1, Math.round((new Date(toIso).getTime() - new Date(fromIso).getTime()) / 60000))
+  return m < 60 ? `${m} хв` : `${Math.floor(m / 60)} год ${m % 60 ? `${m % 60} хв` : ''}`.trim()
+}

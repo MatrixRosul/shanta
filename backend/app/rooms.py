@@ -19,6 +19,9 @@ from dataclasses import dataclass, field
 
 from fastapi import WebSocket
 
+from app import history
+from app.db import utcnow
+
 from engine.cards import Card, Suit
 from games.shanta.bot import bot_action
 from games.shanta.match import MAX_PLAYERS, MIN_PLAYERS, GameError, MatchConfig, Phase, ShantaMatch
@@ -46,6 +49,7 @@ class Player:
     token: str
     seat: int
     is_bot: bool = False
+    user_id: str | None = None
     last_reaction: float = 0.0
     sockets: set[WebSocket] = field(default_factory=set)
 
@@ -66,6 +70,8 @@ class Room:
         self.last_activity = time.time()
         self._task: asyncio.Task | None = None
         self._rng = random.Random()
+        self.started_at = None
+        self.saved = False
 
     # ------------------------------------------------------------ status
 
@@ -86,13 +92,16 @@ class Room:
 
     # ------------------------------------------------------------ lobby ops (call under lock)
 
-    def add_player(self, name: str, is_bot: bool = False) -> Player:
+    def by_user(self, user_id: str) -> Player | None:
+        return next((p for p in self.players if p.user_id == user_id), None)
+
+    def add_player(self, name: str, is_bot: bool = False, user_id: str | None = None) -> Player:
         if self.status != "lobby":
             raise GameError("Гра вже йде")
         if len(self.players) >= MAX_PLAYERS:
             raise GameError("Кімната заповнена")
         name = name.strip()[:24] or "Гравець"
-        p = Player(uuid.uuid4().hex[:10], name, secrets.token_urlsafe(24), len(self.players), is_bot)
+        p = Player(uuid.uuid4().hex[:10], name, secrets.token_urlsafe(24), len(self.players), is_bot, user_id)
         self.players.append(p)
         if self.host_id is None and not is_bot:
             self.host_id = p.id
@@ -119,7 +128,7 @@ class Room:
             "status": self.status,
             "config": self.config.to_dict(),
             "players": [
-                {"id": p.id, "name": p.name, "seat": p.seat, "is_bot": p.is_bot, "connected": p.connected}
+                {"id": p.id, "name": p.name, "seat": p.seat, "is_bot": p.is_bot, "user_id": p.user_id, "connected": p.connected}
                 for p in sorted(self.players, key=lambda p: p.seat)
             ],
             "game": game,
@@ -205,6 +214,8 @@ class Room:
             if not MIN_PLAYERS <= len(self.players) <= MAX_PLAYERS:
                 raise GameError(f"Потрібно {MIN_PLAYERS}–{MAX_PLAYERS} гравців")
             self.match = ShantaMatch(len(self.players), self.config)
+            self.started_at = utcnow()
+            self.saved = False
         elif kind == "back_to_lobby":
             self._require_host(player)
             if self.status != "finished":
@@ -233,6 +244,10 @@ class Room:
 
     async def _changed(self) -> None:
         """Call under lock after every state change."""
+        if self.status == "finished" and not self.saved:
+            self.saved = True
+            data = history.snapshot(self)
+            asyncio.create_task(self._save(data))
         self._schedule_next()
         await self.broadcast()
 
@@ -274,6 +289,12 @@ class Room:
                 await self._changed()
 
         self._task = asyncio.create_task(run())
+
+    async def _save(self, data: dict) -> None:
+        try:
+            await history.save_game(data)
+        except Exception:  # noqa: BLE001 - never break the game because of storage
+            log.exception("failed to save finished game in room %s", self.code)
 
     def shutdown(self) -> None:
         self._cancel_pending()

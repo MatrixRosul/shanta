@@ -1,4 +1,14 @@
-import type { ClientMessage, RoomInfo, ServerMessage, SessionResponse } from '../protocol'
+import type {
+  AuthResponse,
+  ClientMessage,
+  GameDetail,
+  GamesPage,
+  MeResponse,
+  RoomInfo,
+  ServerMessage,
+  SessionResponse,
+  User,
+} from '../protocol'
 
 export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed'
 
@@ -15,8 +25,16 @@ export interface Connection {
 }
 
 export interface Backend {
-  createRoom(name: string): Promise<SessionResponse>
-  joinRoom(code: string, name: string): Promise<SessionResponse>
+  register(username: string, password: string): Promise<AuthResponse>
+  login(username: string, password: string): Promise<AuthResponse>
+  logout(): Promise<{ ok: boolean }>
+  me(): Promise<MeResponse>
+  updateMe(display_name: string): Promise<{ user: User }>
+  myGames(limit?: number, offset?: number): Promise<GamesPage>
+  game(id: string): Promise<GameDetail>
+  /** Player name = the account's display_name (v2). */
+  createRoom(): Promise<SessionResponse>
+  joinRoom(code: string): Promise<SessionResponse>
   getRoom(code: string): Promise<RoomInfo>
   connect(code: string, token: string, handlers: ConnectionHandlers): Connection
 }
