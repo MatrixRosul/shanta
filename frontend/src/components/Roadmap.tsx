@@ -88,7 +88,7 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
       {groups.map((g, gi) => {
         const def = MODES[g.mode]
         return (
-          <div key={gi} className="flex flex-col gap-1">
+          <div key={gi} className={`flex flex-col gap-1 ${strip ? '' : 'max-w-full'}`}>
             {!strip && (
               <div className="flex items-center gap-1 pl-0.5 text-[11px] font-bold" style={{ color: def.tint }}>
                 <ModeIcon mode={g.mode} size={14} />
@@ -96,7 +96,7 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
               </div>
             )}
             <div
-              className="flex items-center gap-[3px] rounded-[12px] p-[3px]"
+              className={`flex items-center gap-[3px] rounded-[12px] p-[3px] ${strip ? '' : 'flex-wrap gap-y-[18px] self-start'}`}
               style={{ background: `color-mix(in srgb, ${def.tint} 9%, transparent)` }}
             >
               {strip && (

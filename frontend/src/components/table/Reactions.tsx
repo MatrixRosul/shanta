@@ -11,7 +11,16 @@ const LIFE = 2.6 // seconds a received sticker stays on screen
 const COOLDOWN = 900 // ms (server drops anything faster than 0.8 s)
 
 /** Received stickers: pop near the sender's seat, idle-wiggle, then float up and fade. */
-export function ReactionLayer({ posOf, compact }: { posOf: (playerId: string) => Point | null; compact: boolean }) {
+export function ReactionLayer({
+  posOf,
+  center,
+  compact,
+}: {
+  posOf: (playerId: string) => Point | null
+  /** Table centre: stickers pop on the table side of the seat so they never cover the avatar or name. */
+  center: Point
+  compact: boolean
+}) {
   const reactions = useGame((s) => s.reactions)
   const drop = useGame((s) => s.dropReaction)
   const reduce = useReducedMotion()
@@ -39,8 +48,12 @@ export function ReactionLayer({ posOf, compact }: { posOf: (playerId: string) =>
           const k = slot.get(r.id) ?? 0
           const ox = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2) * size * 0.42
           const oy = -k * size * 0.12
-          let x = p.x + ox
-          let y = p.y + oy - size * 0.35
+          const dx = center.x - p.x
+          const dy = center.y - p.y
+          const len = Math.hypot(dx, dy) || 1
+          const away = size * 0.62 + 18
+          let x = p.x + (dx / len) * away + ox
+          let y = p.y + (dy / len) * away + oy
           if (W > 0) x = Math.max(size / 2 + 4, Math.min(W - size / 2 - 4, x))
           if (H > 0) y = Math.max(size / 2 + 4, Math.min(H + size * 0.2, y))
           const tilt = ((r.id * 37) % 14) - 7

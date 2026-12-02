@@ -5,6 +5,7 @@ import { Avatar } from '../ui/Avatar'
 import { CardBack } from '../cards/CardBack'
 import { BidBadge } from './BidBadge'
 import { TurnRing } from './TurnRing'
+import { TakenPile } from './TakenPile'
 
 interface Props {
   player: PlayerInfo | undefined
@@ -18,6 +19,8 @@ interface Props {
   isFirst: boolean
   compact: boolean
   fan?: boolean
+  /** Which side of the avatar the taken-tricks pile grows to. */
+  pileSide?: 'left' | 'right'
 }
 
 function MiniFan({ count, w }: { count: number; w: number }) {
@@ -56,11 +59,11 @@ export function FirstBadge() {
   )
 }
 
-export function Seat({ player, seat, avatar, active, deadline, totalSeconds, hasBids, showCards, isFirst, compact, fan = true }: Props) {
+export function Seat({ player, seat, avatar, active, deadline, totalSeconds, hasBids, showCards, isFirst, compact, fan = true, pileSide = 'right' }: Props) {
   const name = player?.name ?? '—'
   const offline = player ? !player.connected && !player.is_bot : false
   return (
-    <div className="flex w-[88px] flex-col items-center sm:w-[120px]">
+    <div className={`flex flex-col items-center ${compact ? "w-[84px]" : "w-[120px]"}`}>
       <div className="relative" style={{ width: avatar, height: avatar }}>
         {fan && showCards && seat.card_count > 0 && <MiniFan count={seat.card_count} w={Math.round(avatar * 0.38)} />}
         <div className="relative">
@@ -68,6 +71,7 @@ export function Seat({ player, seat, avatar, active, deadline, totalSeconds, has
           <TurnRing size={avatar} active={active} deadline={deadline} totalSeconds={totalSeconds} />
         </div>
         {isFirst && <FirstBadge />}
+        <TakenPile count={seat.taken} w={Math.round(avatar * 0.36)} side={pileSide} seed={seat.player_id} />
         {showCards && seat.card_count > 0 && (
           <span className="absolute -right-2 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-dusk px-1 text-[10px] font-semibold text-fg/80 ring-1 ring-accent/30 tabular">
             {seat.card_count}

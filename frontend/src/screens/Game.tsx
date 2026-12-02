@@ -15,6 +15,7 @@ import { Trick } from '../components/table/Trick'
 import { DeckTrump } from '../components/table/DeckTrump'
 import { DealAnimation, dealDuration, makeDealPlan } from '../components/table/DealAnimation'
 import { Roadmap } from '../components/Roadmap'
+import { TakenPile } from '../components/table/TakenPile'
 import { Hud } from '../components/table/Hud'
 import { BidPanel } from '../components/table/BidPanel'
 import { SevenSheet } from '../components/table/SevenSheet'
@@ -40,7 +41,7 @@ export function GameScreen({ room }: { room: RoomState }) {
   const dealSeq = useGame((s) => s.dealSeq)
   const dealStartedAt = useGame((s) => s.dealStartedAt)
 
-  const sizes = useSizes()
+  const sizes = useSizes(game.seats.length)
   const [tableRef, tsize] = useElementSize<HTMLDivElement>()
   const [handRef, hsize] = useElementSize<HTMLDivElement>()
   const [panel, setPanel] = useState<Panel>(null)
@@ -49,7 +50,12 @@ export function GameScreen({ room }: { room: RoomState }) {
   const n = game.seats.length
   const mySeat = mySeatOf(room) ?? 0
   const me = game.seats.find((s) => s.seat === mySeat)
-  const geo = useMemo(() => computeGeometry(tsize.width, tsize.height, n, sizes), [tsize.width, tsize.height, n, sizes])
+  const [bidPanelH, setBidPanelH] = useState(0)
+  const seatInset = sizes.compact && !sizes.landscape ? bidPanelH : 0
+  const geo = useMemo(
+    () => computeGeometry(tsize.width, tsize.height, n, sizes, seatInset),
+    [tsize.width, tsize.height, n, sizes, seatInset],
+  )
   const rel = useCallback((seat: number) => relIndex(seat, mySeat, n), [mySeat, n])
   const playerBySeat = (seat: number) => room.players.find((p) => p.seat === seat)
   const hasBids = modeHasBids(game.mode)
@@ -188,6 +194,7 @@ export function GameScreen({ room }: { room: RoomState }) {
             <span className="tabular">· {fmtScore(me?.score ?? 0)} оч.</span>
           </div>
         </div>
+        {me && !sizes.landscape && <TakenPile inline count={me.taken} w={sizes.compact ? 15 : 18} side="right" seed={room.me} />}
         {!sizes.landscape && reactionBtn}
       </div>
   )
@@ -241,9 +248,10 @@ export function GameScreen({ room }: { room: RoomState }) {
                   <motion.div
                     key={s.seat}
                     className="absolute z-20"
-                    style={{ left: p.x, top: p.y, x: '-50%', y: '-50%' }}
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
+                    style={{ x: '-50%', y: '-50%' }}
+                    initial={{ opacity: 0, scale: 0.9, left: p.x, top: p.y }}
+                    animate={{ opacity: 1, scale: 1, left: p.x, top: p.y }}
+                    transition={{ type: 'spring', stiffness: 260, damping: 30 }}
                   >
                     <Seat
                       player={playerBySeat(s.seat)}
@@ -257,6 +265,7 @@ export function GameScreen({ room }: { room: RoomState }) {
                       isFirst={game.first_seat === s.seat}
                       compact={sizes.compact}
                       fan={!sizes.landscape}
+                      pileSide={p.x <= geo.center.x + 1 ? 'right' : 'left'}
                     />
                   </motion.div>
                 )
@@ -289,10 +298,10 @@ export function GameScreen({ room }: { room: RoomState }) {
             )}
 
             <DealResults game={game} players={room.players} me={room.me} />
-            <ReactionLayer posOf={reactionPos} compact={sizes.compact} />
+            <ReactionLayer posOf={reactionPos} center={geo.center} compact={sizes.compact} />
           </>
         )}
-        <BidPanel game={game} onBid={(value) => send({ type: 'bid', value })} />
+        <BidPanel game={game} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
       </div>
 
       {!sizes.landscape && myStrip}

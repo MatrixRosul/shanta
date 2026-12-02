@@ -48,11 +48,13 @@ src/
   protocol.ts            typed mirror of docs/protocol.md
   api/                   REST client, WebSocket client (auto-reconnect, backoff), backend selector
   store/game.ts          Zustand store: room snapshot, connection status, toasts, reactions, deal sequencing
-  lib/                   cards helpers + labels, session storage, router, hooks, formatting
+  lib/                   schedule.ts (client mirror of backend deal_schedule), cards helpers + labels, session storage, router, hooks, formatting
   components/cards/      SVG/CSS playing cards: face (pips, court cards, 7♠ foil), back, flip wrapper
   components/table/      table geometry, seats, hand fan, trick, deck+trump, deal animation, HUD,
                          bid panel, 7♠ sheet, deal results, reactions, rules cheat-sheet
   components/lobby/      player list, match settings (drag to reorder modes)
+  components/modes.tsx   mode registry: label, letter, tint, hint and SVG icon for each of the 5 modes
+  components/Roadmap.tsx match roadmap (strip on the table, full in the scoreboard, lobby preview)
   components/stickers/   «Шантик» sticker pack: base mascot, 12 illustrations, registry, dev gallery
   components/ui/         button, sheet (bottom sheet / dialog), toasts, connection banner, avatar, count-up
   screens/               Home, RoomScreen (join/connect + routing by status), Lobby, Game, Final

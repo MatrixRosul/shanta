@@ -1,23 +1,31 @@
 import { AnimatePresence, motion } from 'motion/react'
 import type { GameView } from '../../protocol'
 import { haptic } from '../../lib/format'
+import { useElementSize } from '../../lib/hooks'
+import { useEffect } from 'react'
 
 interface Props {
   game: GameView
   onBid: (v: number) => void
+  /** Reports the panel's height (0 when closed) so the table can keep seats above it. */
+  onHeight?: (h: number) => void
 }
 
-export function BidPanel({ game, onBid }: Props) {
+export function BidPanel({ game, onBid, onHeight }: Props) {
+  const [ref, size] = useElementSize<HTMLDivElement>()
   const allowed = game.allowed_bids
   const open = game.phase === 'bidding' && allowed != null
   const options = Array.from({ length: game.hand_size + 1 }, (_, i) => i)
   const sum = game.seats.reduce((a, s) => a + (s.bid ?? 0), 0)
   const forbidden = allowed ? options.filter((v) => !allowed.includes(v)) : []
+  const h = open ? size.height : 0
+  useEffect(() => onHeight?.(h ? h + 8 : 0), [h, onHeight])
 
   return (
     <AnimatePresence>
       {open && (
         <motion.div
+          ref={ref}
           initial={{ y: 40, opacity: 0, scale: 0.98 }}
           animate={{ y: 0, opacity: 1, scale: 1 }}
           exit={{ y: 30, opacity: 0, scale: 0.98 }}
@@ -45,7 +53,7 @@ export function BidPanel({ game, onBid }: Props) {
                     onBid(v)
                   }}
                   aria-label={ok ? `Замовити ${v}` : `${v} — заборонено`}
-                  className={`relative grid h-12 min-w-12 flex-1 basis-[calc(10%-6px)] place-items-center rounded-btn text-lg font-extrabold tabular transition-colors sm:h-13 ${
+                  className={`relative grid h-11 min-w-10 flex-1 sm:min-w-12 basis-[calc(10%-6px)] place-items-center rounded-btn text-lg font-extrabold tabular transition-colors sm:h-13 min-[400px]:h-12 ${
                     ok
                       ? 'border border-line/10 bg-chip text-fg hover:bg-accent hover:text-accent-fg'
                       : 'border border-line/5 text-fg/30'
