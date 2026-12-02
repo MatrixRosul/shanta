@@ -85,12 +85,12 @@ export function Home() {
   if (!user) return null
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
-      <div className="mx-auto flex min-h-dvh-safe w-full max-w-md flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+24px)] pt-[calc(env(safe-area-inset-top)+12px)]">
+      <div className="mx-auto flex min-h-dvh-safe w-full max-w-md flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+24px)] pt-[calc(env(safe-area-inset-top)+12px)] lg:grid lg:max-w-[1080px] lg:grid-cols-2 lg:grid-rows-[auto_auto_1fr_auto] lg:gap-x-14 lg:px-8 lg:pt-6">
         <motion.button
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           onClick={() => navigate('/me')}
-          className="-mx-2 flex items-center gap-3 rounded-full p-2 text-left transition hover:bg-haze/5"
+          className="-mx-2 flex lg:col-span-2 lg:mb-4 items-center gap-3 rounded-full p-2 text-left transition hover:bg-haze/5"
           aria-label="Мій профіль"
         >
           <Avatar id={user.id} name={user.display_name} size={44} />
@@ -106,11 +106,11 @@ export function Home() {
           </span>
         </motion.button>
 
-        <div className="mt-3">
+        <div className="mt-3 lg:col-start-2 lg:row-start-2 lg:mt-10">
           <ActiveRoomsHero />
         </div>
 
-        <div className="flex flex-1 flex-col justify-center py-4">
+        <div className="flex flex-1 flex-col justify-center py-4 lg:col-start-1 lg:row-span-2 lg:row-start-2 lg:self-start lg:pt-6">
           <HeroFan w={62} />
           <Logo size={52} />
 
@@ -154,7 +154,7 @@ export function Home() {
         <RecentGames games={games} />
 
         {MOCK_ENABLED && (
-          <p className="mt-4 text-center text-xs text-accent/60">
+          <p className="mt-4 text-center text-xs text-accent/60 lg:col-span-2">
             Mock-режим: локальна гра без сервера. Сцени: <code>/r/ABCD?mock=1&amp;scene=bidding</code>
           </p>
         )}
@@ -166,9 +166,9 @@ export function Home() {
 function RecentGames({ games }: { games: GameSummary[] | null }) {
   if (games && games.length === 0) return null
   return (
-    <section className="mt-2">
+    <section className="mt-2 lg:col-start-2 lg:row-start-3 lg:self-start">
       <div className="mb-2 flex items-baseline justify-between px-1">
-        <h2 className="font-display text-base font-extrabold text-fg">Останні ігри</h2>
+        <h2 className="font-display text-base font-extrabold text-fg lg:text-lg">Останні ігри</h2>
         <button onClick={() => navigate('/me')} className="text-sm font-semibold text-accent-hi hover:underline">
           Усі ігри →
         </button>

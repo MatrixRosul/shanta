@@ -43,7 +43,7 @@ export function GameDetailScreen({ id }: { id: string }) {
 
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
-      <div className="mx-auto w-full max-w-2xl px-4 pb-[calc(env(safe-area-inset-bottom)+32px)] sm:px-6">
+      <div className="mx-auto w-full max-w-2xl px-4 pb-[calc(env(safe-area-inset-bottom)+32px)] sm:px-6 lg:max-w-3xl lg:px-8">
         <TopBar title={g ? `Партія ${g.code}` : 'Партія'} back="/me" />
         {error ? (
           <div className="glass mt-6 rounded-panel p-8 text-center">

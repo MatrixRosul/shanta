@@ -11,7 +11,7 @@ import type { DealSpec } from '../lib/schedule'
 import { MODES, ModeIcon } from './modes'
 import { plural, signed } from '../lib/format'
 
-type Variant = 'strip' | 'compact' | 'full' | 'preview'
+type Variant = 'strip' | 'compact' | 'full' | 'preview' | 'hero'
 
 interface Props {
   schedule: DealSpec[]
@@ -72,6 +72,7 @@ function buildUnits(schedule: DealSpec[]): Unit[] {
 
 const SIZES: Record<Variant, { w: number; h: number; bar: number; fs: number; gap: number }> = {
   preview: { w: 26, h: 26, bar: 16, fs: 12, gap: 3 },
+  hero: { w: 32, h: 32, bar: 22, fs: 14, gap: 4 },
   full: { w: 26, h: 26, bar: 16, fs: 12, gap: 3 },
   strip: { w: 20, h: 20, bar: 8, fs: 11, gap: 2 },
   compact: { w: 16, h: 16, bar: 0, fs: 9, gap: 2 },
@@ -152,7 +153,7 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
           ) : (
             <span
               className="mb-[3px] rounded-full"
-              style={{ width: z.w > 20 ? 6 : 4, height: barH, borderRadius: 3, background: def.tint, opacity: done ? 0.25 : 0.6 }}
+              style={{ width: z.w >= 32 ? 7 : z.w > 20 ? 6 : 4, height: barH, borderRadius: 3, background: def.tint, opacity: done ? 0.25 : 0.6 }}
             />
           ))}
         <button
@@ -269,7 +270,7 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
               >
                 {icon && (
                   <span className="grid place-items-center" style={{ color: def.tint, height: z.bar ? z.bar + 3 : z.h }}>
-                    <ModeIcon mode={u.mode} size={z.bar ? 13 : 12} accent={false} />
+                    <ModeIcon mode={u.mode} size={z.w >= 32 ? 16 : z.bar ? 13 : 12} accent={false} />
                   </span>
                 )}
                 {(!icon || z.bar > 0) && !u.first && (
@@ -311,7 +312,7 @@ export function Roadmap({ schedule, current = -1, history = [], mySeat, variant,
       {variant === 'full' && (
         <div className="mt-2.5 min-h-[18px] text-xs text-fg-muted">{picked != null ? detail(picked) : current >= 0 ? detail(current) : ''}</div>
       )}
-      {variant === 'preview' && picked != null && <div className="mt-2 min-h-[18px] text-xs text-fg-muted">{detail(picked)}</div>}
+      {(variant === 'preview' || variant === 'hero') && picked != null && <div className="mt-2 min-h-[18px] text-xs text-fg-muted">{detail(picked)}</div>}
     </div>
   )
 }

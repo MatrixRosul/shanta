@@ -343,7 +343,7 @@ export function GameScreen({ room }: { room: RoomState }) {
 
       <SevenSheet options={sevenOptions} onPick={commit} onClose={() => setSevenOptions(null)} />
 
-      <Sheet open={panel === 'menu'} onClose={() => setPanel(null)} title="Меню">
+      <Sheet open={panel === 'menu'} onClose={() => setPanel(null)} title="Меню" narrow>
         <div className="space-y-2">
           <MenuItem onClick={() => setPanel('scores')} title="Таблиця очок" hint="Історія всіх роздач" />
           <MenuItem onClick={() => setPanel('rules')} title="Правила" hint="Коротка шпаргалка" />
@@ -377,15 +377,15 @@ function MenuItem({ title, hint, onClick, danger }: { title: string; hint: strin
   return (
     <button
       onClick={onClick}
-      className={`flex min-h-14 w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition ${
-        danger ? 'border-loss/20 hover:bg-loss/10' : 'border-line/10 bg-panel hover:bg-chip'
+      className={`group flex min-h-14 w-full cursor-pointer items-center justify-between rounded-2xl border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 lg:min-h-16 lg:px-5 ${
+        danger ? 'border-loss/20 hover:bg-loss/10' : 'border-line/10 bg-panel hover:border-line/25 hover:bg-chip'
       }`}
     >
       <span>
-        <span className={`block font-medium ${danger ? 'text-loss' : ''}`}>{title}</span>
-        <span className="block text-xs text-fg/45">{hint}</span>
+        <span className={`block font-medium lg:text-[16px] ${danger ? 'text-loss' : ''}`}>{title}</span>
+        <span className="block text-xs text-fg/45 lg:text-[13px]">{hint}</span>
       </span>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-fg/30">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-fg/30 transition group-hover:translate-x-0.5 group-hover:text-fg/60">
         <path d="M9 6l6 6-6 6" />
       </svg>
     </button>

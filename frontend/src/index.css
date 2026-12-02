@@ -64,6 +64,16 @@
 }
 
 @layer base {
+  /* Desktop: pointer cursor on everything clickable (Tailwind v4 preflight resets it to default). */
+  @media (min-width: 1024px) {
+    button:not(:disabled),
+    [role='button'],
+    [role='tab'],
+    [role='switch'],
+    [role='radio'] {
+      cursor: pointer;
+    }
+  }
   html,
   body,
   #root {

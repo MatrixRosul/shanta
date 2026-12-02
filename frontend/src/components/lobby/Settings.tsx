@@ -30,10 +30,12 @@ interface Props {
   editable: boolean
   /** Seats taken (humans + bots). */
   players: number
+  /** Desktop pane: bigger roadmap, modes | controls in two columns on wide screens. */
+  wide?: boolean
   onChange: (c: MatchConfig) => void
 }
 
-export function MatchSettings({ config, editable, players, onChange }: Props) {
+export function MatchSettings({ config, editable, players, wide, onChange }: Props) {
   const set = (patch: Partial<MatchConfig>) => onChange({ ...config, ...patch })
   const reduce = useReducedMotion()
   // Local order while dragging; committed to the server on drop.
@@ -81,10 +83,10 @@ export function MatchSettings({ config, editable, players, onChange }: Props) {
   return (
     <div className="space-y-6">
       {/* ---- roadmap: the result of everything below ---- */}
-      <div className="rounded-2xl border border-accent/15 bg-night/25 p-3.5 sm:p-4">
+      <div className={`rounded-2xl border border-accent/15 bg-night/25 ${wide ? 'p-5' : 'p-3.5 sm:p-4'}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-          <h3 className="font-display text-base font-extrabold text-fg">Карта партії</h3>
-          <span className="text-xs text-fg-muted tabular">
+          <h3 className="font-display text-base font-extrabold text-fg lg:text-[18px]">Карта партії</h3>
+          <span className="text-xs text-fg-muted tabular lg:text-[14px]">
             {n} {plural(n, 'гравець', 'гравці', 'гравців')} · {deals(schedule.length)} · {estimate(schedule, n)}
           </span>
         </div>
@@ -108,10 +110,11 @@ export function MatchSettings({ config, editable, players, onChange }: Props) {
           </div>
         )}
         <div className="mt-3">
-          <Roadmap schedule={schedule} variant="preview" />
+          <Roadmap schedule={schedule} variant={wide ? 'hero' : 'preview'} />
         </div>
       </div>
 
+      <div className={wide ? 'grid grid-cols-1 items-start gap-6 xl:grid-cols-2' : 'space-y-6'}>
       {/* ---- modes ---- */}
       <Section title="Режими" aside={editable ? 'Порядок — перетягуванням' : undefined}>
         <LayoutGroup id="modes">
@@ -156,6 +159,7 @@ export function MatchSettings({ config, editable, players, onChange }: Props) {
         </LayoutGroup>
       </Section>
 
+      <div className="space-y-6">
       {/* ---- deals ---- */}
       <Section title="Роздачі">
         <div className="space-y-4">
@@ -226,8 +230,8 @@ export function MatchSettings({ config, editable, players, onChange }: Props) {
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-fg">Множник Тьомки</div>
-                    <div className="text-xs text-fg-muted">очки за наосліп</div>
+                    <div className="text-sm font-semibold text-fg lg:text-[15px]">Множник Тьомки</div>
+                    <div className="text-xs text-fg-muted lg:text-[13px]">очки за наосліп</div>
                   </div>
                   <Stepper editable={editable} value={config.dark_multiplier} min={1} max={10} format={(v) => `×${v}`} onChange={(v) => set({ dark_multiplier: v })} />
                 </div>
@@ -244,6 +248,8 @@ export function MatchSettings({ config, editable, players, onChange }: Props) {
           </Field>
         </div>
       </Section>
+      </div>
+      </div>
     </div>
   )
 }
@@ -252,8 +258,8 @@ function Section({ title, aside, children }: { title: string; aside?: string; ch
   return (
     <section>
       <div className="mb-2.5 flex items-baseline justify-between gap-2 px-0.5">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-hi/70">{title}</h3>
-        {aside && <span className="text-[11px] text-fg/35">{aside}</span>}
+        <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-hi/70 lg:text-[13px]">{title}</h3>
+        {aside && <span className="text-[11px] text-fg/35 lg:text-[12px]">{aside}</span>}
       </div>
       {children}
     </section>
@@ -264,8 +270,8 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   return (
     <div>
       <div className="mb-1.5 flex items-baseline gap-2 px-0.5">
-        <span className="text-sm font-semibold text-fg">{label}</span>
-        {hint && <span className="truncate text-xs text-fg-muted">{hint}</span>}
+        <span className="text-sm font-semibold text-fg lg:text-[15px]">{label}</span>
+        {hint && <span className="truncate text-xs text-fg-muted lg:text-[13px]">{hint}</span>}
       </div>
       {children}
     </div>
@@ -281,7 +287,7 @@ function Toggle({ on, onClick, disabled, label }: { on: boolean; onClick: () => 
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${on ? 'bg-accent' : 'bg-haze/12'} disabled:opacity-40`}
+      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors lg:cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${on ? 'bg-accent' : 'bg-haze/12'} disabled:opacity-40`}
     >
       <motion.span
         className="absolute top-0.5 h-6 w-6 rounded-full bg-fg shadow"
@@ -355,8 +361,8 @@ function ModeRow({
         <ModeIcon mode={mode} size={20} />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="whitespace-nowrap font-bold leading-tight text-fg">{MODE_NAME[mode]}</div>
-        <div className="text-xs leading-snug tabular text-fg-muted">{meta}</div>
+        <div className="whitespace-nowrap font-bold leading-tight text-fg lg:text-[16px]">{MODE_NAME[mode]}</div>
+        <div className="text-xs leading-snug tabular text-fg-muted lg:text-[13px]">{meta}</div>
       </div>
       {editable && <Toggle on onClick={onToggle} disabled={!canToggle} label={`Вимкнути ${MODE_NAME[mode]}`} />}
     </Reorder.Item>
@@ -387,7 +393,7 @@ function Segmented<T extends string | number>({
             aria-checked={active}
             disabled={!editable}
             onClick={() => onChange(o.value)}
-            className={`relative h-10 min-w-0 flex-1 whitespace-nowrap rounded-xl px-1.5 text-[13px] font-semibold tabular transition-colors ${
+            className={`relative h-10 min-w-0 flex-1 whitespace-nowrap rounded-xl px-1.5 text-[13px] font-semibold tabular transition-colors lg:cursor-pointer lg:text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
               active ? 'text-accent-fg' : 'text-fg-muted enabled:hover:text-fg'
             }`}
           >

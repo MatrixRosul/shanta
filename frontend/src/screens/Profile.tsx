@@ -17,7 +17,7 @@ const PAGE = 10
 
 export function TopBar({ title, back = '/', right }: { title: string; back?: string; right?: ReactNode }) {
   return (
-    <div className="sticky top-0 z-30 -mx-4 mb-2 flex items-center gap-2 bg-dusk/80 px-2 pb-2 pt-[calc(env(safe-area-inset-top)+8px)] backdrop-blur-md sm:-mx-6 sm:px-4">
+    <div className="sticky top-0 z-30 -mx-4 mb-2 flex items-center gap-2 bg-dusk/80 px-2 pb-2 pt-[calc(env(safe-area-inset-top)+8px)] backdrop-blur-md sm:-mx-6 sm:px-4 lg:-mx-8 lg:px-6">
       <button
         onClick={() => navigate(back)}
         aria-label="Назад"
@@ -96,7 +96,7 @@ export function ProfileScreen() {
 
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
-      <div className="mx-auto w-full max-w-2xl px-4 pb-[calc(env(safe-area-inset-bottom)+32px)] sm:px-6">
+      <div className="mx-auto w-full max-w-2xl px-4 pb-[calc(env(safe-area-inset-bottom)+32px)] sm:px-6 lg:max-w-5xl lg:px-8">
         <TopBar
           title="Профіль"
           right={
@@ -125,7 +125,7 @@ export function ProfileScreen() {
           </div>
         </motion.header>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 lg:gap-3">
           <StatCard label="Ігор" value={stats?.games_played ?? null} delay={0.02} />
           <StatCard label="Перемог" value={stats?.wins ?? null} sub={winRate != null ? `${winRate}% перемог` : undefined} delay={0.06} accent />
           <StatCard label="Найкращий рахунок" value={stats?.best_score ?? null} delay={0.1} />
@@ -155,7 +155,7 @@ export function ProfileScreen() {
         {total === 0 ? (
           <EmptyGames />
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-2.5 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
             {games.map((g, i) => (
               <GameRow key={g.id} g={g} index={i % PAGE} />
             ))}
