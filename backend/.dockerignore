@@ -2,3 +2,11 @@
 __pycache__
 .pytest_cache
 tests
+.env
+.env.*
+*.db
+*.db-*
+.dev-accounts.local
+private/
+scripts/
+.ruff_cache
