@@ -1,0 +1,103 @@
+# Шанта — frontend
+
+Vite + React 19 + TypeScript (strict) + Tailwind CSS v4 + Motion (`motion/react`) + Zustand. Font: Nunito.
+UI language: Ukrainian. Protocol: [`../docs/protocol.md`](../docs/protocol.md), rules: [`../docs/rules/shanta.md`](../docs/rules/shanta.md).
+
+## Run
+
+```bash
+npm install
+npm run dev          # http://localhost:5173, proxies /api and /ws (ws) to the backend
+npm run build        # tsc --noEmit + production build into dist/
+npm run typecheck
+```
+
+The dev proxy targets `http://localhost:8010` (override with `SHANTA_BACKEND=http://host:port npm run dev`).
+In production set `VITE_API_URL` (e.g. `https://api.example.com`); REST goes to it and the WebSocket to the
+same address with `ws`/`wss`. Without it the app uses its own origin.
+
+## Mock mode (dev only, no backend needed)
+
+Open `http://localhost:5173/?mock=1`. The flag sticks for the tab (`?mock=0` turns it off). A small in-browser
+engine (`src/mock/`) plays bots, timers and phase transitions, so every screen and animation can be checked
+without the server. It is loaded with a dynamic `import()` behind `import.meta.env.DEV`, so it is not in
+production bundles.
+
+Jump straight into a phase: open `/r/<ANY>?mock=1&scene=<scene>` and press "Приєднатися":
+
+| scene | what you get |
+|---|---|
+| `lobby` (default) | lobby, you are host, 2 bots |
+| `bidding` | 4 players, 9-card deal, your bid as the last bidder (forbidden bid shown) |
+| `playing` / `two` / `six` | your move mid-trick; `two` = 2 players / 18 cards, `six` = 6 players |
+| `seven` / `follow7` | you hold 7♠ and lead / follow (7♠ command sheet) |
+| `seven_trump` | 7♠ turned up as the trump card → no trump this deal |
+| `dark` | Тьомка bidding: hidden hand and trump |
+| `deal_complete` | results overlay with counting deltas, then the next deal (deal animation) |
+| `final` | finished match, celebration screen |
+| `stickers` | sticker gallery: all 12 stickers at 120 / 96 / 64 px with their idle motion (`/?mock=1&scene=stickers`) |
+
+Extra params: `&n=5` players, `&ts=3` turn timer seconds (auto-moves fast), `&freeze=1` stop bots/timers for
+static screenshots. In any game scene, `__mockSticker(playerIndex, 'yes')` in the console makes that player
+send a sticker. Mock rooms live in memory: a page reload drops them (you'll see the join form again).
+
+## Structure
+
+```
+src/
+  protocol.ts            typed mirror of docs/protocol.md
+  api/                   REST client, WebSocket client (auto-reconnect, backoff), backend selector
+  store/game.ts          Zustand store: room snapshot, connection status, toasts, reactions, deal sequencing
+  lib/                   cards helpers + labels, session storage, router, hooks, formatting
+  components/cards/      SVG/CSS playing cards: face (pips, court cards, 7♠ foil), back, flip wrapper
+  components/table/      table geometry, seats, hand fan, trick, deck+trump, deal animation, HUD,
+                         bid panel, 7♠ sheet, deal results, reactions, rules cheat-sheet
+  components/lobby/      player list, match settings (drag to reorder modes)
+  components/stickers/   «Шантик» sticker pack: base mascot, 12 illustrations, registry, dev gallery
+  components/ui/         button, sheet (bottom sheet / dialog), toasts, connection banner, avatar, count-up
+  screens/               Home, RoomScreen (join/connect + routing by status), Lobby, Game, Final
+  mock/                  dev-only engine + fake backend
+```
+
+## Stickers
+
+Reactions are stickers (`{"type":"react","sticker":"<id>"}` → `{"type":"reaction","player_id","sticker"}`).
+Everything lives in `src/components/stickers/`:
+
+- `Shantik.tsx` — the mascot (a chubby playing card): body, face (`eyes`, `mouth`, `brows`), `arms`/`legs` poses,
+  slots for props (`behind`, `face`, `held`, `front`) and shared props (`Sparkle`, `Drop`, `MiniCard`, `Burst`).
+  Colours come only from theme tokens via `P`. Everything is drawn in a 160×160 viewBox.
+- `art.tsx` — the 12 illustrations, one small component each.
+- `index.tsx` — **the registry** `STICKERS` (id → caption → art → ribbon colour → idle motion) and `<Sticker>`,
+  which adds the die-cut cream border, drop shadow and caption ribbon.
+
+To **add** a sticker: draw `FooArt` in `art.tsx`, add `{ id: 'foo', caption: '…', Art: FooArt, ribbon, idle }` to
+`STICKERS`, and add the same id to `STICKERS` in `backend/app/rooms.py` (the server rejects unknown ids).
+To **rename** a caption, change it in the registry only. Changing an **id** must be done in both places.
+Check it with `?mock=1&scene=stickers`.
+
+## How animations are derived
+
+The server sends full snapshots; the UI diffs them:
+
+- `deal_index` change (or lobby → game) bumps `dealSeq` in the store → backs fly from the stock to every seat
+  in deal order from `first_seat` (≤ ~1.6 s total), my cards land and flip face-up, then the trump card slides
+  out and flips. A snapshot received on (re)connect never animates a deal.
+- New `trick[]` entries fly in from the player's seat (my card flies from where it was in my hand).
+- `trick_complete` → the winning card is lifted and glows, then all cards sweep to the winner's seat.
+- `hand_hidden` true → false (Тьомка) flips my hand face-up; trump `?` card flips to the real trump.
+- Bids pop in as chips, turn rings drain until `turn_deadline`, deal results count up.
+- `prefers-reduced-motion` is respected via `MotionConfig reducedMotion="user"`.
+
+## Interaction
+
+Tap a legal card to raise it, tap again (or drag it upwards) to play. Illegal cards are dimmed and inert.
+For 7♠ with several variants a command sheet opens. Bids: number pad with the forbidden last-bid crossed out.
+
+## Theme
+
+All colours, radii and shadows are tokens in `src/index.css` (`@theme`): `dusk`/`night`/`surface` backgrounds,
+`felt-*`, `panel`, `chip`, `line` (borders), `haze` (light overlays), `fg`/`fg-muted`, `accent-*` + `accent-fg`,
+`card*`/`court-*`/`back-*`, `suit-*`, `win`/`loss`/`warn`, `ava-1..6` + `ava-fg`, `shade` (shadow tint),
+`--radius-panel`, `--radius-btn`, `--shadow-*`. Components use them via Tailwind classes (`bg-chip`,
+`text-fg/60`, `border-line/10`…) or `src/lib/theme.ts` helpers in inline styles. Change the theme in one place.

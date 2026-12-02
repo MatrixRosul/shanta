@@ -1,0 +1,117 @@
+import { AnimatePresence, motion } from 'motion/react'
+import type { GameView } from '../../protocol'
+import { MODE_NAME, modeHasBids, SUIT_NAME } from '../../lib/cards'
+import { SuitIcon } from '../cards/SuitIcon'
+import { ModeIcon } from '../modes'
+import { plural } from '../../lib/format'
+
+interface Props {
+  game: GameView
+  onMenu: () => void
+  onScores: () => void
+  darkMultiplier: number
+}
+
+export function Hud({ game, onMenu, onScores, darkMultiplier }: Props) {
+  const hasBids = modeHasBids(game.mode)
+  const bidSum = game.seats.reduce((a, s) => a + (s.bid ?? 0), 0)
+  const allBid = game.seats.every((s) => s.bid != null)
+  const diff = bidSum - game.hand_size
+  // Dark-mode bidding: trump exists but is hidden. A revealed 7♠ means "no trump this deal" (rules §3.5).
+  const darkHidden = game.hand_hidden && game.trump_card == null
+  const sevenNoTrump = game.trump == null && game.trump_card === '7S'
+  const trumpLabel = game.trump
+    ? `Козир: ${SUIT_NAME[game.trump]}`
+    : darkHidden
+      ? 'Козир відкриється після замовлень'
+      : sevenNoTrump
+        ? 'Козирем випала 7♠ — у цій роздачі козиря немає'
+        : 'Без козиря'
+  const live = game.phase === 'bidding' || game.phase === 'playing' || game.phase === 'trick_complete'
+
+  return (
+    <header className="relative z-30 flex items-center gap-2 px-2 pt-[calc(env(safe-area-inset-top)+6px)] sm:px-4">
+      <button
+        onClick={onMenu}
+        aria-label="Меню"
+        className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-fg-muted transition hover:bg-haze/5 hover:text-fg"
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M4 7h16M4 12h16M4 17h10" />
+        </svg>
+      </button>
+
+      <button onClick={onScores} className="min-w-0 flex-1 text-center" aria-label="Таблиця очок">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={game.mode}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="flex items-center justify-center gap-1.5 font-display text-lg font-extrabold leading-tight text-accent sm:text-xl"
+          >
+            <ModeIcon mode={game.mode} size={20} />
+            {MODE_NAME[game.mode]}
+            {game.mode === 'dark' && <span className="ml-1 text-sm">×{darkMultiplier}</span>}
+          </motion.div>
+        </AnimatePresence>
+        <div className="mt-0.5 flex items-center justify-center gap-1.5 whitespace-nowrap text-[11px] text-fg-muted tabular sm:text-xs">
+          <span>
+            {game.deal_index + 1}/{game.deals_total} · {game.hand_size} {plural(game.hand_size, 'карта', 'карти', 'карт')}
+          </span>
+          {hasBids && live && (
+            <span
+              className={`rounded-full px-1.5 py-px ring-1 ${
+                !allBid
+                  ? 'text-fg/80 ring-line/10'
+                  : diff > 0
+                    ? 'text-warn ring-warn/30'
+                    : diff < 0
+                      ? 'text-win ring-win/30'
+                      : 'text-accent-hi ring-accent/30'
+              }`}
+            >
+              Замовлено {bidSum} з {game.hand_size}
+            </span>
+          )}
+          {!hasBids && <span>· без замовлень</span>}
+        </div>
+      </button>
+
+      <div
+        className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line/10 bg-chip pl-1.5 pr-3"
+        title={trumpLabel}
+        aria-label={trumpLabel}
+      >
+        <AnimatePresence mode="popLayout">
+          <motion.span
+            key={game.trump ?? (darkHidden ? 'hidden' : sevenNoTrump ? 'seven' : 'none')}
+            initial={{ rotateY: 90, opacity: 0 }}
+            animate={{ rotateY: 0, opacity: 1 }}
+            exit={{ rotateY: -90, opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="grid h-8 w-8 place-items-center rounded-full bg-card shadow-inner"
+          >
+            {game.trump ? (
+              <SuitIcon suit={game.trump} size={18} />
+            ) : darkHidden ? (
+              <span className="font-display text-lg font-black text-suit-black">?</span>
+            ) : sevenNoTrump ? (
+              <span className="flex items-center text-[13px] font-black leading-none text-suit-black">
+                7<SuitIcon suit="S" size={11} />
+              </span>
+            ) : (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-suit-black)" strokeWidth="2.4" strokeLinecap="round">
+                <circle cx="12" cy="12" r="8" />
+                <path d="M6.5 6.5l11 11" />
+              </svg>
+            )}
+          </motion.span>
+        </AnimatePresence>
+        <span className="hidden text-[11px] font-medium leading-tight text-fg-muted min-[380px]:inline">
+          {game.trump ? 'Козир' : darkHidden ? 'Козир?' : sevenNoTrump ? 'без козиря' : 'Без коз.'}
+        </span>
+      </div>
+    </header>
+  )
+}

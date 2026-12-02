@@ -1,0 +1,129 @@
+// Typed mirror of docs/protocol.md (v1). Keep in sync with the server.
+
+export type Suit = 'H' | 'D' | 'C' | 'S'
+/** Rank + suit, e.g. "6H", "10D", "QS", "AC". */
+export type CardCode = string
+export type SevenMode = 'lead_high_trump' | 'lead_high_suit' | 'lead_low_suit' | 'take' | 'dump'
+export type ModeType = 'standard' | 'no_trump' | 'plus' | 'minus' | 'dark'
+export type RoomStatus = 'lobby' | 'playing' | 'finished'
+export type Phase = 'bidding' | 'playing' | 'trick_complete' | 'deal_complete' | 'finished'
+
+export interface MatchConfig {
+  modes: ModeType[]
+  max_deal_repeats: 'once' | 'per_player'
+  extra_mode_deals: number
+  dark_multiplier: number
+  turn_seconds: number
+}
+
+export interface PlayerInfo {
+  id: string
+  name: string
+  seat: number
+  is_bot: boolean
+  connected: boolean
+}
+
+export interface SeatView {
+  seat: number
+  player_id: string
+  bid: number | null
+  taken: number
+  card_count: number
+  score: number
+}
+
+export interface TrickEntry {
+  seat: number
+  card: CardCode
+  seven_mode: SevenMode | null
+  declared_suit: Suit | null
+}
+
+export interface LegalPlay {
+  card: CardCode
+  seven_mode: SevenMode | null
+  declared_suit: Suit | null
+}
+
+export interface HistoryResult {
+  seat: number
+  bid: number | null
+  taken: number
+  points: number
+  total: number
+}
+
+export interface HistoryEntry {
+  deal_index: number
+  mode: ModeType
+  hand_size: number
+  trump: Suit | null
+  results: HistoryResult[]
+}
+
+export interface GameView {
+  phase: Phase
+  deal_index: number
+  deals_total: number
+  /** Whole match plan; schedule[deal_index] is the current deal. */
+  schedule: { mode: ModeType; hand_size: number }[]
+  mode: ModeType
+  hand_size: number
+  first_seat: number
+  trump: Suit | null
+  trump_card: CardCode | null
+  trump_card_owner_seat: number | null
+  turn_seat: number | null
+  turn_deadline: number | null
+  hand: CardCode[]
+  hand_hidden: boolean
+  seats: SeatView[]
+  trick: TrickEntry[]
+  trick_winner_seat: number | null
+  allowed_bids: number[] | null
+  legal_plays: LegalPlay[] | null
+  history: HistoryEntry[]
+  winners: number[] | null
+}
+
+export interface RoomState {
+  code: string
+  me: string
+  host_id: string
+  status: RoomStatus
+  config: MatchConfig
+  players: PlayerInfo[]
+  game: GameView | null
+}
+
+// ---- REST ----
+export interface SessionResponse {
+  code: string
+  player_id: string
+  token: string
+}
+
+export interface RoomInfo {
+  code: string
+  status: RoomStatus
+  player_count: number
+}
+
+// ---- WebSocket ----
+export type ClientMessage =
+  | { type: 'set_config'; config: MatchConfig }
+  | { type: 'add_bot' }
+  | { type: 'remove_player'; player_id: string }
+  | { type: 'start' }
+  | { type: 'bid'; value: number }
+  | { type: 'play'; card: CardCode; seven_mode?: SevenMode | null; declared_suit?: Suit | null }
+  | { type: 'react'; sticker: string }
+  | { type: 'back_to_lobby' }
+
+export type ServerMessage =
+  | { type: 'state'; state: RoomState }
+  | { type: 'reaction'; player_id: string; sticker: string }
+  | { type: 'error'; message: string }
+
+export const ALL_MODES: ModeType[] = ['standard', 'no_trump', 'plus', 'minus', 'dark']

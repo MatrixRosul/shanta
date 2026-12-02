@@ -1,0 +1,91 @@
+import { fmtScore } from '../../lib/format'
+import { AnimatePresence, motion } from 'motion/react'
+import type { PlayerInfo, SeatView } from '../../protocol'
+import { Avatar } from '../ui/Avatar'
+import { CardBack } from '../cards/CardBack'
+import { BidBadge } from './BidBadge'
+import { TurnRing } from './TurnRing'
+
+interface Props {
+  player: PlayerInfo | undefined
+  seat: SeatView
+  avatar: number
+  active: boolean
+  deadline: number | null
+  totalSeconds: number
+  hasBids: boolean
+  showCards: boolean
+  isFirst: boolean
+  compact: boolean
+  fan?: boolean
+}
+
+function MiniFan({ count, w }: { count: number; w: number }) {
+  const shown = Math.min(count, 7)
+  const spread = shown > 1 ? 44 / (shown - 1) : 0
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-0" style={{ width: 0, height: 0 }}>
+      <AnimatePresence>
+        {Array.from({ length: shown }, (_, i) => (
+          <motion.div
+            key={i}
+            className="absolute"
+            style={{ width: w, height: w * 1.4, left: -w / 2, top: -w * 1.05, transformOrigin: '50% 120%' }}
+            initial={{ opacity: 0, rotate: 0 }}
+            animate={{ opacity: 1, rotate: shown > 1 ? -22 + i * spread : 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.25 }}
+          >
+            <CardBack w={w} />
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+/** "1" marker: this player was dealt first, bids first and leads first. */
+export function FirstBadge() {
+  return (
+    <span
+      title="Перший у роздачі"
+      className="absolute -left-1.5 -top-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-accent text-[10px] font-black text-accent-fg shadow ring-2 ring-dusk"
+    >
+      1
+    </span>
+  )
+}
+
+export function Seat({ player, seat, avatar, active, deadline, totalSeconds, hasBids, showCards, isFirst, compact, fan = true }: Props) {
+  const name = player?.name ?? '—'
+  const offline = player ? !player.connected && !player.is_bot : false
+  return (
+    <div className="flex w-[88px] flex-col items-center sm:w-[120px]">
+      <div className="relative" style={{ width: avatar, height: avatar }}>
+        {fan && showCards && seat.card_count > 0 && <MiniFan count={seat.card_count} w={Math.round(avatar * 0.38)} />}
+        <div className="relative">
+          <Avatar id={seat.player_id} name={name} size={avatar} bot={player?.is_bot} dim={offline} />
+          <TurnRing size={avatar} active={active} deadline={deadline} totalSeconds={totalSeconds} />
+        </div>
+        {isFirst && <FirstBadge />}
+        {showCards && seat.card_count > 0 && (
+          <span className="absolute -right-2 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-dusk px-1 text-[10px] font-semibold text-fg/80 ring-1 ring-accent/30 tabular">
+            {seat.card_count}
+          </span>
+        )}
+      </div>
+      <div
+        className={`mt-1.5 max-w-full truncate text-center font-medium leading-tight ${compact ? 'text-[12px]' : 'text-sm'} ${
+          active ? 'text-accent-hi' : offline ? 'text-fg/40' : 'text-fg/85'
+        }`}
+      >
+        {name}
+      </div>
+      <div className="mt-1 flex items-center gap-1">
+        <BidBadge bid={seat.bid} taken={seat.taken} hasBids={hasBids} />
+        <span className={`tabular text-fg-muted ${compact ? 'text-[11px]' : 'text-xs'}`}>{fmtScore(seat.score)}</span>
+      </div>
+      {offline && <div className="mt-0.5 text-[10px] uppercase tracking-wider text-loss/80">офлайн</div>}
+    </div>
+  )
+}

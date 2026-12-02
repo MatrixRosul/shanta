@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0" stop-color="#3b3f6e"/>
+      <stop offset="1" stop-color="#1c1d36"/>
+    </radialGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffdcae"/>
+      <stop offset=".5" stop-color="#ffc477"/>
+      <stop offset="1" stop-color="#e9a24e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="#1c1d33"/>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g transform="translate(256 262) rotate(-8)">
+    <rect x="-120" y="-165" width="240" height="330" rx="34" fill="#fffaf2" stroke="url(#amber)" stroke-width="10"/>
+    <path transform="translate(-75 -80) scale(1.5)" fill="#2a2b45" d="M50 6 C 62 24, 94 40, 94 62 C 94 76, 83 84, 72 84 C 63 84, 56 79, 53 73 C 54 82, 58 90, 66 96 L 34 96 C 42 90, 46 82, 47 73 C 44 79, 37 84, 28 84 C 17 84, 6 76, 6 62 C 6 40, 38 24, 50 6 Z"/>
+    <text x="-92" y="-108" font-family="Nunito, system-ui, sans-serif" font-weight="900" font-size="58" fill="#2a2b45">7</text>
+  </g>
+</svg>

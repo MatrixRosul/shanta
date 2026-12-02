@@ -1,0 +1,388 @@
+import { fmtScore } from '../lib/format'
+import { alpha } from '../lib/theme'
+import { AnimatePresence, motion } from 'motion/react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { CardCode, LegalPlay, RoomState } from '../protocol'
+import { mySeatOf, useGame } from '../store/game'
+import { useElementSize } from '../lib/hooks'
+import { modeHasBids } from '../lib/cards'
+import { haptic } from '../lib/format'
+import { navigate } from '../lib/router'
+import { computeGeometry, relIndex, useSizes, type Point } from '../components/table/geometry'
+import { FirstBadge, Seat } from '../components/table/Seat'
+import { Hand, handHeight, type DealTiming } from '../components/table/Hand'
+import { Trick } from '../components/table/Trick'
+import { DeckTrump } from '../components/table/DeckTrump'
+import { DealAnimation, dealDuration, makeDealPlan } from '../components/table/DealAnimation'
+import { Roadmap } from '../components/Roadmap'
+import { Hud } from '../components/table/Hud'
+import { BidPanel } from '../components/table/BidPanel'
+import { SevenSheet } from '../components/table/SevenSheet'
+import { DealResults } from '../components/table/DealResults'
+import { ReactionBar, ReactionLayer } from '../components/table/Reactions'
+import { RulesContent } from '../components/table/RulesSheet'
+import { BidBadge } from '../components/table/BidBadge'
+import { TurnRing } from '../components/table/TurnRing'
+import { Scoreboard } from '../components/Scoreboard'
+import { Sheet } from '../components/ui/Sheet'
+import { Button } from '../components/ui/Button'
+import { Avatar } from '../components/ui/Avatar'
+
+type Panel = null | 'menu' | 'scores' | 'rules' | 'leave'
+
+export function GameScreen({ room }: { room: RoomState }) {
+  const game = room.game!
+  const send = useGame((s) => s.send)
+  const selected = useGame((s) => s.selected)
+  const select = useGame((s) => s.select)
+  const playOrigin = useGame((s) => s.playOrigin)
+  const setPlayOrigin = useGame((s) => s.setPlayOrigin)
+  const dealSeq = useGame((s) => s.dealSeq)
+  const dealStartedAt = useGame((s) => s.dealStartedAt)
+
+  const sizes = useSizes()
+  const [tableRef, tsize] = useElementSize<HTMLDivElement>()
+  const [handRef, hsize] = useElementSize<HTMLDivElement>()
+  const [panel, setPanel] = useState<Panel>(null)
+  const [sevenOptions, setSevenOptions] = useState<LegalPlay[] | null>(null)
+
+  const n = game.seats.length
+  const mySeat = mySeatOf(room) ?? 0
+  const me = game.seats.find((s) => s.seat === mySeat)
+  const geo = useMemo(() => computeGeometry(tsize.width, tsize.height, n, sizes), [tsize.width, tsize.height, n, sizes])
+  const rel = useCallback((seat: number) => relIndex(seat, mySeat, n), [mySeat, n])
+  const playerBySeat = (seat: number) => room.players.find((p) => p.seat === seat)
+  const hasBids = modeHasBids(game.mode)
+
+  // ---- deal animation (only for deals that start while we watch) ----
+  const plan = useMemo(
+    () => (dealSeq > 0 && Date.now() - dealStartedAt < 900 ? makeDealPlan(dealSeq, n, game.hand_size, game.first_seat) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dealSeq],
+  )
+  const [doneSeq, setDoneSeq] = useState(0)
+  const dealing = plan != null && doneSeq !== plan.seq
+  useEffect(() => {
+    if (!plan) return
+    const t = setTimeout(() => setDoneSeq(plan.seq), dealDuration(plan) * 1000 + 150)
+    return () => clearTimeout(t)
+  }, [plan])
+
+  const dealTiming: DealTiming = useMemo(() => {
+    if (!plan || !dealing) return { active: false, arrival: () => 0, end: 0 }
+    const pos = (mySeat - plan.firstSeat + n) % n
+    return {
+      active: true,
+      arrival: (k: number) => (k * n + pos) * plan.stagger + plan.flight * 0.8,
+      end: dealDuration(plan),
+    }
+  }, [plan, dealing, mySeat, n])
+
+  // ---- turn bookkeeping ----
+  const myTurn = game.turn_seat === mySeat
+  const canPlay = game.phase === 'playing' && myTurn && !!game.legal_plays
+  const legal = useMemo(() => new Set((game.legal_plays ?? []).map((p) => p.card)), [game.legal_plays])
+
+  useEffect(() => {
+    if (myTurn && (game.phase === 'playing' || game.phase === 'bidding')) haptic(20)
+  }, [myTurn, game.phase])
+
+  useEffect(() => {
+    if (!canPlay) setSevenOptions(null)
+  }, [canPlay])
+
+  const toLocal = useCallback(
+    (p: Point): Point => {
+      const r = tableRef.current?.getBoundingClientRect()
+      return r ? { x: p.x - r.left, y: p.y - r.top } : p
+    },
+    [tableRef],
+  )
+
+  function play(card: CardCode, el: HTMLElement | null, rotate: number) {
+    const variants = (game.legal_plays ?? []).filter((p) => p.card === card)
+    if (variants.length === 0) return
+    if (el) {
+      const r = el.getBoundingClientRect()
+      setPlayOrigin({ card, x: r.left + r.width / 2, y: r.top + r.height / 2, rotate, at: Date.now() })
+    }
+    if (card === '7S' && variants.length > 1) {
+      setSevenOptions(variants)
+      return
+    }
+    commit(variants[0])
+  }
+
+  function commit(v: LegalPlay) {
+    setSevenOptions(null)
+    select(null)
+    if (v.card === '7S' || v.seven_mode) {
+      send({ type: 'play', card: v.card, seven_mode: v.seven_mode, declared_suit: v.declared_suit })
+    } else {
+      send({ type: 'play', card: v.card })
+    }
+  }
+
+  // ---- derived table bits ----
+  const totalSeconds = room.config.turn_seconds
+  // Тьомка bidding: the trump card exists but is not revealed yet. (trump_card may be 7♠ with trump = null.)
+  const darkHidden = game.hand_hidden && game.trump_card == null
+  const dealt = n * game.hand_size
+  const stock = Math.max(0, 36 - dealt - (game.trump_card && game.trump_card_owner_seat == null ? 1 : 0))
+  const ownerName =
+    game.trump_card_owner_seat != null
+      ? game.trump_card_owner_seat === mySeat
+        ? 'тебе'
+        : (playerBySeat(game.trump_card_owner_seat)?.name ?? null)
+      : null
+  const turnName = game.turn_seat != null ? playerBySeat(game.turn_seat)?.name : undefined
+  const winnerName = game.trick_winner_seat != null ? playerBySeat(game.trick_winner_seat)?.name : undefined
+
+  let status = ''
+  if (game.phase === 'bidding') status = myTurn ? 'Твоє замовлення' : `Замовляє ${turnName ?? '…'}`
+  else if (game.phase === 'playing')
+    status = myTurn ? (selected ? 'Торкнись ще раз або потягни вгору' : 'Твій хід') : `Ходить ${turnName ?? '…'}`
+  else if (game.phase === 'trick_complete')
+    status = game.trick_winner_seat === mySeat ? 'Твоя взятка!' : `Взятку бере ${winnerName ?? '…'}`
+  else if (game.phase === 'deal_complete') status = 'Підсумки роздачі'
+
+  const ready = tsize.width > 0 && tsize.height > 0
+  const reactionPos = useCallback(
+    (pid: string): Point | null => {
+      const p = room.players.find((x) => x.id === pid)
+      if (!p) return null
+      const r = rel(p.seat)
+      return r === 0 ? { x: geo.W / 2 - (sizes.compact ? 110 : 160), y: geo.H + 20 } : geo.seatPos(r)
+    },
+    [room.players, rel, geo, sizes.compact],
+  )
+
+  const reactionBtn = <ReactionBar onReact={(sticker) => send({ type: 'react', sticker })} />
+  const myStrip = (
+      <div className={`relative z-30 flex items-center gap-2.5 ${sizes.landscape ? 'px-1' : 'px-3 pb-1 pt-1 sm:px-5'}`}>
+        <div className="relative">
+          <Avatar id={room.me} name={playerBySeat(mySeat)?.name ?? 'Я'} size={sizes.compact ? 36 : 44} />
+          <TurnRing
+            size={sizes.compact ? 36 : 44}
+            active={myTurn && (game.phase === 'bidding' || game.phase === 'playing')}
+            deadline={game.turn_deadline}
+            totalSeconds={totalSeconds}
+          />
+          {game.first_seat === mySeat && <FirstBadge />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={status}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18 }}
+              className={`truncate text-sm font-semibold ${myTurn && game.phase !== 'trick_complete' ? 'text-accent-hi' : 'text-fg/80'}`}
+            >
+              {status}
+            </motion.div>
+          </AnimatePresence>
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-fg/50">
+            {me && <BidBadge bid={me.bid} taken={me.taken} hasBids={hasBids} size="md" />}
+            <span className="tabular">· {fmtScore(me?.score ?? 0)} оч.</span>
+          </div>
+        </div>
+        {!sizes.landscape && reactionBtn}
+      </div>
+  )
+
+  return (
+    <div className="felt fixed inset-0 flex select-none flex-col overflow-hidden px-safe" style={{ touchAction: 'none' }}>
+      <Hud game={game} onMenu={() => setPanel('menu')} onScores={() => setPanel('scores')} darkMultiplier={room.config.dark_multiplier} />
+      {!sizes.landscape && game.schedule?.length > 0 && (
+        <div className="relative z-20 mx-auto w-full max-w-[720px] px-1">
+          <Roadmap schedule={game.schedule} current={game.deal_index} history={game.history} mySeat={mySeat} variant="strip" />
+        </div>
+      )}
+
+      {/* ---- table ---- */}
+      <div ref={tableRef} className="relative min-h-0 flex-1">
+        {ready && (
+          <>
+            <div
+              className="table-rim"
+              style={{
+                left: geo.center.x - Math.min(geo.W / 2 - 10, geo.rx * 1.02),
+                top: 10,
+                width: Math.min(geo.W - 20, geo.rx * 2.04),
+                height: geo.H - 20,
+              }}
+            />
+            <div
+              className="absolute"
+              style={{
+                left: geo.deck.x - sizes.deckW / 2,
+                top: geo.deck.y - (sizes.deckW * 1.4) / 2,
+                zIndex: 5,
+              }}
+            >
+              <DeckTrump
+                w={sizes.deckW}
+                mode={game.mode}
+                stock={dealing ? 36 : stock}
+                trumpCard={game.trump_card}
+                trumpHidden={darkHidden}
+                ownerName={ownerName}
+                revealDelay={dealing && plan ? dealDuration(plan) : 0.1}
+              />
+            </div>
+
+            {game.seats
+              .filter((s) => s.seat !== mySeat)
+              .map((s) => {
+                const p = geo.seatPos(rel(s.seat))
+                return (
+                  <motion.div
+                    key={s.seat}
+                    className="absolute z-20"
+                    style={{ left: p.x, top: p.y, x: '-50%', y: '-50%' }}
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                  >
+                    <Seat
+                      player={playerBySeat(s.seat)}
+                      seat={s}
+                      avatar={sizes.avatar}
+                      active={game.turn_seat === s.seat && (game.phase === 'bidding' || game.phase === 'playing')}
+                      deadline={game.turn_deadline}
+                      totalSeconds={totalSeconds}
+                      hasBids={hasBids}
+                      showCards={!dealing}
+                      isFirst={game.first_seat === s.seat}
+                      compact={sizes.compact}
+                      fan={!sizes.landscape}
+                    />
+                  </motion.div>
+                )
+              })}
+
+            <div className="absolute inset-0 z-30">
+              <Trick
+                trick={game.trick}
+                phase={game.phase}
+                winnerSeat={game.trick_winner_seat}
+                cardW={sizes.trickW}
+                rel={rel}
+                spot={geo.trickPos}
+                seatPos={geo.seatPos}
+                toLocal={toLocal}
+                playOrigin={playOrigin}
+              />
+            </div>
+
+            {dealing && plan && (
+              <DealAnimation
+                plan={plan}
+                deck={geo.deck}
+                w={sizes.deckW}
+                target={(seat) => {
+                  const r = rel(seat)
+                  return r === 0 ? { x: geo.W / 2, y: geo.H + 60 } : geo.seatPos(r)
+                }}
+              />
+            )}
+
+            <DealResults game={game} players={room.players} me={room.me} />
+            <ReactionLayer posOf={reactionPos} compact={sizes.compact} />
+          </>
+        )}
+        <BidPanel game={game} onBid={(value) => send({ type: 'bid', value })} />
+      </div>
+
+      {!sizes.landscape && myStrip}
+
+      {/* ---- my hand ---- */}
+      <div
+        ref={handRef}
+        className="relative z-30 pb-[max(env(safe-area-inset-bottom),6px)]"
+        style={{ minHeight: handHeight(sizes.handW) }}
+      >
+        {myTurn && game.phase === 'playing' && (
+          <motion.div
+            layoutId="turn-glow"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-full"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            style={{ background: `radial-gradient(60% 70% at 50% 100%, ${alpha('accent', 16)}, transparent 70%)` }}
+          />
+        )}
+        {sizes.landscape && (
+          <>
+            <div className="absolute bottom-3 left-1 z-40 w-[150px]">{myStrip}</div>
+            <div className="absolute bottom-3 right-3 z-40">{reactionBtn}</div>
+          </>
+        )}
+        {hsize.width > 0 && (
+          <div style={sizes.landscape ? { marginLeft: 160, marginRight: 160 } : undefined}>
+          <Hand
+            cards={game.hand}
+            hidden={game.hand_hidden}
+            hiddenCount={me?.card_count || game.hand_size}
+            width={sizes.landscape ? Math.max(200, hsize.width - 320) : hsize.width}
+            cardW={sizes.handW}
+            canPlay={canPlay && !sevenOptions}
+            legal={legal}
+            selected={selected}
+            onSelect={select}
+            onPlay={play}
+            deal={dealTiming}
+          />
+          </div>
+        )}
+      </div>
+
+      <SevenSheet options={sevenOptions} onPick={commit} onClose={() => setSevenOptions(null)} />
+
+      <Sheet open={panel === 'menu'} onClose={() => setPanel(null)} title="Меню">
+        <div className="space-y-2">
+          <MenuItem onClick={() => setPanel('scores')} title="Таблиця очок" hint="Історія всіх роздач" />
+          <MenuItem onClick={() => setPanel('rules')} title="Правила" hint="Коротка шпаргалка" />
+          <MenuItem onClick={() => setPanel('leave')} title="Вийти з кімнати" hint={`Код ${room.code}`} danger />
+        </div>
+      </Sheet>
+      <Sheet open={panel === 'scores'} onClose={() => setPanel(null)} title="Таблиця очок" wide>
+        <Scoreboard game={game} players={room.players} me={room.me} />
+      </Sheet>
+      <Sheet open={panel === 'rules'} onClose={() => setPanel(null)} title="Правила" wide>
+        <RulesContent />
+      </Sheet>
+      <Sheet open={panel === 'leave'} onClose={() => setPanel(null)} title="Вийти з гри?">
+        <p className="text-sm text-fg-muted">
+          Гра продовжиться без тебе: коли настане твій хід, сервер походить автоматично після таймера. Повернутися
+          можна за посиланням на кімнату.
+        </p>
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <Button onClick={() => setPanel(null)}>Залишитись</Button>
+          <Button variant="danger" onClick={() => navigate('/')}>
+            Вийти
+          </Button>
+        </div>
+      </Sheet>
+    </div>
+  )
+}
+
+function MenuItem({ title, hint, onClick, danger }: { title: string; hint: string; onClick: () => void; danger?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex min-h-14 w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition ${
+        danger ? 'border-loss/20 hover:bg-loss/10' : 'border-line/10 bg-panel hover:bg-chip'
+      }`}
+    >
+      <span>
+        <span className={`block font-medium ${danger ? 'text-loss' : ''}`}>{title}</span>
+        <span className="block text-xs text-fg/45">{hint}</span>
+      </span>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-fg/30">
+        <path d="M9 6l6 6-6 6" />
+      </svg>
+    </button>
+  )
+}

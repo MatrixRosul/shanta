@@ -1,0 +1,351 @@
+"""Full Shanta match: modes, deal schedule, trump, bidding, tricks, scoring.
+
+Pure, synchronous state machine — no I/O. The server drives it and decides
+when to call `advance()` (pauses after a trick / after a deal).
+See docs/rules/shanta.md sections 2–5, 7, 10.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field
+from enum import Enum
+
+from engine.cards import Card, Suit, full_deck
+from games.shanta.scoring import allowed_bids, score_bid, score_minus, score_plus
+from games.shanta.trick import (
+    SEVEN_OF_SPADES,
+    IllegalPlay,
+    Play,
+    SevenMode,
+    legal_plays,
+    trick_winner,
+    validate_play,
+)
+
+MIN_PLAYERS = 2
+MAX_PLAYERS = 6
+
+
+class ModeType(str, Enum):
+    STANDARD = "standard"
+    NO_TRUMP = "no_trump"
+    PLUS = "plus"
+    MINUS = "minus"
+    DARK = "dark"
+
+    @property
+    def has_bidding(self) -> bool:
+        return self not in (ModeType.PLUS, ModeType.MINUS)
+
+    @property
+    def has_trump(self) -> bool:
+        return self is not ModeType.NO_TRUMP
+
+
+class Phase(str, Enum):
+    BIDDING = "bidding"
+    PLAYING = "playing"
+    TRICK_COMPLETE = "trick_complete"
+    DEAL_COMPLETE = "deal_complete"
+    FINISHED = "finished"
+
+
+class GameError(ValueError):
+    pass
+
+
+@dataclass
+class MatchConfig:
+    modes: list[ModeType] = field(default_factory=lambda: list(ModeType))
+    max_deal_repeats: str = "once"  # "once" | "per_player"
+    extra_mode_deals: int = 1
+    dark_multiplier: int = 2
+    turn_seconds: int = 45
+
+    @classmethod
+    def from_dict(cls, d: dict) -> MatchConfig:
+        try:
+            modes = [ModeType(m) for m in d.get("modes", [m.value for m in ModeType])]
+        except ValueError as e:
+            raise GameError(f"Unknown mode: {e}") from e
+        if not modes:
+            raise GameError("At least one mode is required")
+        if len(set(modes)) != len(modes):
+            raise GameError("Modes must be unique")
+        repeats = d.get("max_deal_repeats", "once")
+        if repeats not in ("once", "per_player"):
+            raise GameError("max_deal_repeats must be 'once' or 'per_player'")
+        extra = int(d.get("extra_mode_deals", 1))
+        mult = int(d.get("dark_multiplier", 2))
+        secs = int(d.get("turn_seconds", 45))
+        if not 1 <= extra <= 12:
+            raise GameError("extra_mode_deals must be 1..12")
+        if not 1 <= mult <= 10:
+            raise GameError("dark_multiplier must be 1..10")
+        if not (secs == 0 or 5 <= secs <= 600):
+            raise GameError("turn_seconds must be 0 (off) or 5..600")
+        return cls(modes, repeats, extra, mult, secs)
+
+    def to_dict(self) -> dict:
+        return {
+            "modes": [m.value for m in self.modes],
+            "max_deal_repeats": self.max_deal_repeats,
+            "extra_mode_deals": self.extra_mode_deals,
+            "dark_multiplier": self.dark_multiplier,
+            "turn_seconds": self.turn_seconds,
+        }
+
+
+@dataclass(frozen=True)
+class DealSpec:
+    mode: ModeType
+    hand_size: int
+
+
+def max_hand(players: int) -> int:
+    return 36 // players
+
+
+def deal_schedule(config: MatchConfig, players: int) -> list[DealSpec]:
+    x = max_hand(players)
+    out: list[DealSpec] = []
+    for mode in config.modes:
+        if mode is ModeType.STANDARD:
+            peak = players if config.max_deal_repeats == "per_player" else 1
+            sizes = list(range(1, x)) + [x] * peak + list(range(x - 1, 0, -1))
+            out += [DealSpec(mode, s) for s in sizes]
+        else:
+            out += [DealSpec(mode, x)] * config.extra_mode_deals
+    return out
+
+
+def _sort_hand(hand: list[Card], trump: Suit | None) -> list[Card]:
+    order = [Suit.SPADES, Suit.HEARTS, Suit.CLUBS, Suit.DIAMONDS]  # alternating colours
+    if trump is not None:
+        order.remove(trump)
+        order.append(trump)
+    return sorted(hand, key=lambda c: (c != SEVEN_OF_SPADES, order.index(c.suit), c.rank))
+
+
+class ShantaMatch:
+    def __init__(self, players: int, config: MatchConfig | None = None, rng: random.Random | None = None):
+        if not MIN_PLAYERS <= players <= MAX_PLAYERS:
+            raise GameError(f"Для Шанти потрібно {MIN_PLAYERS}–{MAX_PLAYERS} гравців")
+        self.n = players
+        self.config = config or MatchConfig()
+        self.rng = rng or random.SystemRandom()
+        self.schedule = deal_schedule(self.config, players)
+        self.seat_offset = self.rng.randrange(players)
+        self.scores = [0] * players
+        self.history: list[dict] = []
+        self.deal_index = -1
+        self.winners: list[int] | None = None
+        self.last_trick: list[Play] = []
+        self._start_deal(0)
+
+    # ------------------------------------------------------------ deal setup
+
+    @property
+    def spec(self) -> DealSpec:
+        return self.schedule[self.deal_index]
+
+    def _start_deal(self, index: int) -> None:
+        self.deal_index = index
+        spec = self.spec
+        self.first_seat = (self.seat_offset + index) % self.n
+        deck = full_deck()
+        self.rng.shuffle(deck)
+
+        self.hands: list[list[Card]] = [[] for _ in range(self.n)]
+        dealt = spec.hand_size * self.n
+        for i in range(dealt):
+            self.hands[(self.first_seat + i) % self.n].append(deck[i])
+
+        self.trump: Suit | None = None
+        self.trump_card: Card | None = None
+        self.trump_card_owner: int | None = None
+        if spec.mode.has_trump:
+            if dealt < len(deck):
+                self.trump_card = deck[dealt]  # next card, shown under the deck
+            else:
+                self.trump_card = deck[-1]  # bottom card, shown before dealing; goes to last player
+                self.trump_card_owner = (self.first_seat + dealt - 1) % self.n
+            # 7♠ as the trump card means no trump this deal (rules §3.5)
+            self.trump = None if self.trump_card == SEVEN_OF_SPADES else self.trump_card.suit
+
+        self.hands = [_sort_hand(h, self.trump) for h in self.hands]
+        self.bids: list[int | None] = [None] * self.n
+        self.taken = [0] * self.n
+        self.trick: list[Play] = []
+        self.trick_winner_seat: int | None = None
+        self.last_trick = []
+        self.turn: int | None = self.first_seat
+        self.phase = Phase.BIDDING if spec.mode.has_bidding else Phase.PLAYING
+
+    # ------------------------------------------------------------ queries
+
+    def trump_visible(self) -> bool:
+        return not (self.spec.mode is ModeType.DARK and self.phase is Phase.BIDDING)
+
+    def allowed_bids(self, seat: int) -> list[int] | None:
+        if self.phase is not Phase.BIDDING or self.turn != seat:
+            return None
+        previous = [b for b in self.bids if b is not None]
+        return allowed_bids(previous, self.spec.hand_size, self.n)
+
+    def legal_plays(self, seat: int) -> list[Play] | None:
+        if self.phase is not Phase.PLAYING or self.turn != seat:
+            return None
+        return legal_plays(self.hands[seat], self.trick, self.trump, seat)
+
+    # ------------------------------------------------------------ actions
+
+    def bid(self, seat: int, value: int) -> None:
+        allowed = self.allowed_bids(seat)
+        if allowed is None:
+            raise GameError("Зараз не ваша черга замовляти")
+        if value not in allowed:
+            raise GameError(f"Замовлення {value} зараз заборонене")
+        self.bids[seat] = value
+        nxt = (seat + 1) % self.n
+        if nxt == self.first_seat:
+            self.phase = Phase.PLAYING
+            self.turn = self.first_seat
+        else:
+            self.turn = nxt
+
+    def play(self, seat: int, card: Card, seven_mode: SevenMode | None = None, declared_suit: Suit | None = None) -> None:
+        if self.phase is not Phase.PLAYING or self.turn != seat:
+            raise GameError("Зараз не ваш хід")
+        play = Play(seat, card, seven_mode, declared_suit)
+        try:
+            validate_play(play, self.hands[seat], self.trick, self.trump)
+        except IllegalPlay as e:
+            raise GameError(str(e)) from e
+        self.hands[seat].remove(card)
+        self.trick.append(play)
+        if len(self.trick) < self.n:
+            self.turn = (seat + 1) % self.n
+            return
+        winner = self.trick[trick_winner(self.trick, self.trump)].player
+        self.taken[winner] += 1
+        self.trick_winner_seat = winner
+        self.turn = None
+        self.phase = Phase.TRICK_COMPLETE
+
+    def advance(self) -> None:
+        """Move past a pause phase (trick on the table / deal results)."""
+        if self.phase is Phase.TRICK_COMPLETE:
+            self.last_trick = self.trick
+            self.trick = []
+            winner = self.trick_winner_seat
+            self.trick_winner_seat = None
+            if any(self.hands):
+                self.phase = Phase.PLAYING
+                self.turn = winner
+            else:
+                self._finish_deal()
+        elif self.phase is Phase.DEAL_COMPLETE:
+            if self.deal_index + 1 < len(self.schedule):
+                self._start_deal(self.deal_index + 1)
+            else:
+                self.phase = Phase.FINISHED
+                self.turn = None
+                best = max(self.scores)
+                self.winners = [s for s in range(self.n) if self.scores[s] == best]
+        else:
+            raise GameError(f"Немає чого продовжувати у фазі {self.phase.value}")
+
+    def _points(self, seat: int) -> int:
+        mode, taken, bid = self.spec.mode, self.taken[seat], self.bids[seat]
+        if mode is ModeType.PLUS:
+            return score_plus(taken)
+        if mode is ModeType.MINUS:
+            return score_minus(taken)
+        assert bid is not None
+        mult = self.config.dark_multiplier if mode is ModeType.DARK else 1
+        return score_bid(bid, taken, mult)
+
+    def _finish_deal(self) -> None:
+        results = []
+        for s in range(self.n):
+            pts = self._points(s)
+            self.scores[s] += pts
+            results.append({"seat": s, "bid": self.bids[s], "taken": self.taken[s], "points": pts, "total": self.scores[s]})
+        self.history.append({
+            "deal_index": self.deal_index,
+            "mode": self.spec.mode.value,
+            "hand_size": self.spec.hand_size,
+            "trump": self.trump.value if self.trump else None,
+            "results": results,
+        })
+        self.phase = Phase.DEAL_COMPLETE
+        self.turn = None
+
+    def auto_action(self, seat: int) -> None:
+        """Default move when the turn timer runs out."""
+        bids = self.allowed_bids(seat)
+        if bids is not None:
+            self.bid(seat, min(bids))
+            return
+        options = self.legal_plays(seat)
+        if options is None:
+            return
+        regular = [p for p in options if not p.is_seven]
+        if regular:
+            p = min(regular, key=lambda p: p.card.rank)
+        else:
+            p = next(p for p in options if p.seven_mode in (SevenMode.DUMP, SevenMode.LEAD_LOW_SUIT))
+        self.play(seat, p.card, p.seven_mode, p.declared_suit)
+
+    # ------------------------------------------------------------ view
+
+    def view(self, seat: int | None) -> dict:
+        """Game state as seen by `seat` (None = spectator). See docs/protocol.md GameView."""
+        visible = self.trump_visible()
+        hidden = not visible  # dark bidding hides hands too
+        my_bids = self.allowed_bids(seat) if seat is not None else None
+        my_plays = self.legal_plays(seat) if seat is not None else None
+        return {
+            "phase": self.phase.value,
+            "deal_index": self.deal_index,
+            "deals_total": len(self.schedule),
+            "schedule": [{"mode": d.mode.value, "hand_size": d.hand_size} for d in self.schedule],
+            "mode": self.spec.mode.value,
+            "hand_size": self.spec.hand_size,
+            "first_seat": self.first_seat,
+            "trump": self.trump.value if (self.trump and visible) else None,
+            "trump_card": self.trump_card.code if (self.trump_card and visible) else None,
+            "trump_card_owner_seat": self.trump_card_owner if visible else None,
+            "turn_seat": self.turn,
+            "hand": [] if (seat is None or hidden) else [c.code for c in self.hands[seat]],
+            "hand_hidden": hidden,
+            "seats": [
+                {
+                    "seat": s,
+                    "bid": self.bids[s],
+                    "taken": self.taken[s],
+                    "card_count": len(self.hands[s]),
+                    "score": self.scores[s],
+                }
+                for s in range(self.n)
+            ],
+            "trick": [_play_dict(p) for p in self.trick],
+            "trick_winner_seat": self.trick_winner_seat,
+            "allowed_bids": my_bids,
+            "legal_plays": [_play_dict(p, with_seat=False) for p in my_plays] if my_plays is not None else None,
+            "history": self.history,
+            "winners": self.winners,
+        }
+
+
+def _play_dict(p: Play, with_seat: bool = True) -> dict:
+    d = {
+        "card": p.card.code,
+        "seven_mode": p.seven_mode.value if p.seven_mode else None,
+        "declared_suit": p.declared_suit.value if p.declared_suit else None,
+    }
+    if with_seat:
+        d = {"seat": p.player, **d}
+    return d

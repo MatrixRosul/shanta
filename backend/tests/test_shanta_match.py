@@ -1,0 +1,206 @@
+"""Tests for the full match flow (docs/rules/shanta.md sections 2–5, 7, 10)."""
+
+import random
+
+import pytest
+
+from engine.cards import Card
+from games.shanta.bot import bot_action
+from games.shanta.match import (
+    DealSpec,
+    GameError,
+    MatchConfig,
+    ModeType,
+    Phase,
+    ShantaMatch,
+    deal_schedule,
+)
+
+ALL = list(ModeType)
+
+
+def test_schedule_four_players_default():
+    sched = deal_schedule(MatchConfig(), 4)
+    std = [d.hand_size for d in sched if d.mode is ModeType.STANDARD]
+    assert std == [1, 2, 3, 4, 5, 6, 7, 8, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+    assert [d for d in sched if d.mode is not ModeType.STANDARD] == [
+        DealSpec(ModeType.NO_TRUMP, 9), DealSpec(ModeType.PLUS, 9),
+        DealSpec(ModeType.MINUS, 9), DealSpec(ModeType.DARK, 9),
+    ]
+
+
+def test_schedule_peak_per_player_and_extra_deals():
+    cfg = MatchConfig(modes=[ModeType.STANDARD, ModeType.PLUS], max_deal_repeats="per_player", extra_mode_deals=3)
+    sched = deal_schedule(cfg, 6)
+    std = [d.hand_size for d in sched if d.mode is ModeType.STANDARD]
+    assert std == [1, 2, 3, 4, 5] + [6] * 6 + [5, 4, 3, 2, 1]
+    assert sum(d.mode is ModeType.PLUS for d in sched) == 3
+
+
+@pytest.mark.parametrize("n,x", [(2, 18), (3, 12), (4, 9), (5, 7), (6, 6)])
+def test_max_hand(n, x):
+    assert max(d.hand_size for d in deal_schedule(MatchConfig(), n)) == x
+
+
+def _jump_to(match: ShantaMatch, index: int):
+    match._start_deal(index)
+
+
+def test_trump_from_leftover_deck():
+    m = ShantaMatch(4, rng=random.Random(1))
+    assert m.spec.hand_size == 1
+    assert m.trump_card is not None and m.trump == m.trump_card.suit
+    assert m.trump_card_owner is None
+    assert all(m.trump_card not in h for h in m.hands)
+
+
+def test_trump_when_all_cards_dealt_goes_to_last_player():
+    m = ShantaMatch(4, rng=random.Random(2))
+    _jump_to(m, 8)  # 9 cards each
+    assert m.spec.hand_size == 9
+    owner = m.trump_card_owner
+    assert owner == (m.first_seat + 3) % 4
+    assert m.trump_card in m.hands[owner]
+
+
+def test_no_trump_mode_has_no_trump():
+    m = ShantaMatch(3, MatchConfig(modes=[ModeType.NO_TRUMP]), rng=random.Random(3))
+    assert m.trump is None and m.trump_card is None
+
+
+def test_first_seat_rotates_and_bidding_order():
+    m = ShantaMatch(3, rng=random.Random(4))
+    f0 = m.first_seat
+    assert m.turn == f0 and m.phase is Phase.BIDDING
+    m.bid(f0, 0)
+    with pytest.raises(GameError):
+        m.bid(f0, 0)  # not your turn
+    m.bid((f0 + 1) % 3, 0)
+    with pytest.raises(GameError):
+        m.bid((f0 + 2) % 3, 1)  # last bidder can't close sum to 1
+    m.bid((f0 + 2) % 3, 0)
+    assert m.phase is Phase.PLAYING and m.turn == f0
+    for i in range(3):
+        seat = m.turn
+        p = m.legal_plays(seat)[0]
+        m.play(seat, p.card, p.seven_mode, p.declared_suit)
+    assert m.phase is Phase.TRICK_COMPLETE
+    m.advance()
+    assert m.phase is Phase.DEAL_COMPLETE
+    assert len(m.history) == 1
+    m.advance()
+    assert m.first_seat == (f0 + 1) % 3 and m.spec.hand_size == 2
+
+
+def test_plus_minus_skip_bidding():
+    m = ShantaMatch(4, MatchConfig(modes=[ModeType.PLUS]), rng=random.Random(5))
+    assert m.phase is Phase.PLAYING and m.allowed_bids(m.turn) is None
+
+
+def test_dark_hides_hand_and_trump_during_bidding():
+    m = ShantaMatch(4, MatchConfig(modes=[ModeType.DARK]), rng=random.Random(6))
+    v = m.view(0)
+    assert v["hand_hidden"] and v["hand"] == [] and v["trump"] is None and v["trump_card"] is None
+    for _ in range(4):
+        m.auto_action(m.turn)
+    v = m.view(0)
+    assert m.phase is Phase.PLAYING and not v["hand_hidden"] and len(v["hand"]) == 9 and v["trump"]
+
+
+def test_view_shows_only_own_hand_and_legal_moves():
+    m = ShantaMatch(4, rng=random.Random(7))
+    turn = m.turn
+    other = (turn + 1) % 4
+    assert m.view(turn)["allowed_bids"] is not None
+    assert m.view(other)["allowed_bids"] is None
+    assert len(m.view(other)["hand"]) == 1
+
+
+def test_play_wrong_card_rejected():
+    m = ShantaMatch(2, MatchConfig(modes=[ModeType.PLUS]), rng=random.Random(8))
+    other = (m.turn + 1) % 2
+    with pytest.raises(GameError):
+        m.play(m.turn, m.hands[other][0])
+
+
+def _run_full_match(n: int, seed: int, cfg: MatchConfig | None = None) -> ShantaMatch:
+    rng = random.Random(seed)
+    m = ShantaMatch(n, cfg, rng=rng)
+    steps = 0
+    while m.phase is not Phase.FINISHED:
+        if m.phase in (Phase.TRICK_COMPLETE, Phase.DEAL_COMPLETE):
+            m.advance()
+        else:
+            bot_action(m, m.turn, rng)
+        steps += 1
+        assert steps < 20000
+    return m
+
+
+@pytest.mark.parametrize("n", [2, 3, 4, 5, 6])
+@pytest.mark.parametrize("seed", range(5))
+def test_full_match_with_bots_is_consistent(n, seed):
+    m = _run_full_match(n, seed)
+    assert len(m.history) == len(m.schedule)
+    for deal in m.history:
+        assert sum(r["taken"] for r in deal["results"]) == deal["hand_size"]
+        if deal["mode"] not in ("plus", "minus"):
+            assert sum(r["bid"] for r in deal["results"]) != deal["hand_size"]
+    totals = [sum(d["results"][s]["points"] for d in m.history) for s in range(n)]
+    assert totals == m.scores
+    assert m.winners and all(m.scores[w] == max(m.scores) for w in m.winners)
+
+
+def test_auto_action_completes_match():
+    rng = random.Random(11)
+    m = ShantaMatch(3, MatchConfig(modes=[ModeType.STANDARD, ModeType.DARK]), rng=rng)
+    while m.phase is not Phase.FINISHED:
+        if m.phase in (Phase.TRICK_COMPLETE, Phase.DEAL_COMPLETE):
+            m.advance()
+        else:
+            m.auto_action(m.turn)
+    assert m.winners
+
+
+def test_config_validation():
+    with pytest.raises(GameError):
+        MatchConfig.from_dict({"modes": []})
+    with pytest.raises(GameError):
+        MatchConfig.from_dict({"modes": ["foo"]})
+    cfg = MatchConfig.from_dict({"modes": ["dark", "standard"], "turn_seconds": 0})
+    assert cfg.modes == [ModeType.DARK, ModeType.STANDARD] and cfg.turn_seconds == 0
+    assert MatchConfig.from_dict(cfg.to_dict()) == cfg
+
+
+def _find_seed_with_seven_trump(n: int, deal_index: int) -> ShantaMatch:
+    for seed in range(5000):
+        m = ShantaMatch(n, rng=random.Random(seed))
+        m._start_deal(deal_index)
+        if m.trump_card == Card.parse("7S"):
+            return m
+    raise AssertionError("no seed found")
+
+
+def test_seven_of_spades_as_trump_card_means_no_trump():
+    m = _find_seed_with_seven_trump(4, 0)  # leftover deck: 7♠ revealed under the deck
+    assert m.trump is None and m.trump_card_owner is None
+    v = m.view(0)
+    assert v["trump"] is None and v["trump_card"] == "7S"
+
+
+def test_seven_trump_when_all_dealt_goes_to_last_player_no_trump():
+    m = _find_seed_with_seven_trump(4, 8)  # 9 cards each, all 36 dealt
+    assert m.trump is None
+    assert Card.parse("7S") in m.hands[m.trump_card_owner]
+    # Leading with 7♠ cannot call "highest trump" without a trump
+    m.phase, m.turn = Phase.PLAYING, m.trump_card_owner
+    modes = {p.seven_mode for p in m.legal_plays(m.trump_card_owner) if p.is_seven}
+    assert modes and all(mode.value != "lead_high_trump" for mode in modes)
+
+
+def test_view_contains_schedule_roadmap():
+    m = ShantaMatch(4, rng=random.Random(1))
+    sched = m.view(0)["schedule"]
+    assert len(sched) == m.view(0)["deals_total"] == 21
+    assert sched[0] == {"mode": "standard", "hand_size": 1}
+    assert [d["mode"] for d in sched[-4:]] == ["no_trump", "plus", "minus", "dark"]

@@ -1,0 +1,225 @@
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useGame } from '../../store/game'
+import { useViewport } from '../../lib/hooks'
+import { haptic } from '../../lib/format'
+import { Sticker, STICKERS, STICKER_BY_ID } from '../stickers'
+import type { Point } from './geometry'
+
+const LIFE = 2.6 // seconds a received sticker stays on screen
+const COOLDOWN = 900 // ms (server drops anything faster than 0.8 s)
+
+/** Received stickers: pop near the sender's seat, idle-wiggle, then float up and fade. */
+export function ReactionLayer({ posOf, compact }: { posOf: (playerId: string) => Point | null; compact: boolean }) {
+  const reactions = useGame((s) => s.reactions)
+  const drop = useGame((s) => s.dropReaction)
+  const reduce = useReducedMotion()
+  const ref = useRef<HTMLDivElement>(null)
+  const size = compact ? 84 : 104
+  const W = ref.current?.clientWidth ?? 0
+  const H = ref.current?.clientHeight ?? 0
+
+  // Stack several stickers from the same player: each newer one is offset so they don't cover each other.
+  const slot = new Map<number, number>()
+  const perPlayer = new Map<string, number>()
+  for (const r of reactions) {
+    const k = perPlayer.get(r.playerId) ?? 0
+    slot.set(r.id, k)
+    perPlayer.set(r.playerId, k + 1)
+  }
+
+  return (
+    <div ref={ref} className="pointer-events-none absolute inset-0 z-50 overflow-visible">
+      <AnimatePresence>
+        {reactions.map((r) => {
+          const def = STICKER_BY_ID[r.sticker]
+          const p = posOf(r.playerId)
+          if (!p || !def) return null
+          const k = slot.get(r.id) ?? 0
+          const ox = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2) * size * 0.42
+          const oy = -k * size * 0.12
+          let x = p.x + ox
+          let y = p.y + oy - size * 0.35
+          if (W > 0) x = Math.max(size / 2 + 4, Math.min(W - size / 2 - 4, x))
+          if (H > 0) y = Math.max(size / 2 + 4, Math.min(H + size * 0.2, y))
+          const tilt = ((r.id * 37) % 14) - 7
+          return (
+            <motion.div
+              key={r.id}
+              className="absolute"
+              style={{ left: x - size / 2, top: y - size / 2, width: size, height: size, zIndex: r.id }}
+              initial={{ scale: 0.2, opacity: 0, y: 14, rotate: tilt - 20 }}
+              animate={{
+                scale: [0.2, 1.18, 0.94, 1.02, 1, 1, 0.86],
+                opacity: [0, 1, 1, 1, 1, 1, 0],
+                y: [14, -4, 0, 0, 0, 0, -56],
+                rotate: [tilt - 20, tilt + 6, tilt - 2, tilt, tilt, tilt, tilt],
+              }}
+              transition={{ duration: LIFE, times: [0, 0.1, 0.17, 0.22, 0.26, 0.74, 1], ease: 'easeOut' }}
+              onAnimationComplete={() => drop(r.id)}
+            >
+              <motion.div
+                className="h-full w-full"
+                style={{ transformOrigin: '50% 80%' }}
+                initial={false}
+                animate={reduce ? undefined : def.idle.animate}
+                transition={{ ...def.idle.transition, delay: 0.45 }}
+              >
+                <Sticker id={r.sticker} size={size} />
+              </motion.div>
+            </motion.div>
+          )
+        })}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+/** Reaction button + sticker picker (bottom sheet on phones, popover on desktop). */
+export function ReactionBar({ onReact }: { onReact: (sticker: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [coolUntil, setCoolUntil] = useState(0)
+  const cool = coolUntil > 0
+  const btn = useRef<HTMLButtonElement>(null)
+  const vp = useViewport()
+  const sheet = vp.w < 640
+  const [anchor, setAnchor] = useState<{ right: number; bottom: number } | null>(null)
+
+  useEffect(() => {
+    if (!coolUntil) return
+    const t = setTimeout(() => setCoolUntil(0), Math.max(0, coolUntil - Date.now()))
+    return () => clearTimeout(t)
+  }, [coolUntil])
+
+  useLayoutEffect(() => {
+    if (!open || !btn.current) return
+    const r = btn.current.getBoundingClientRect()
+    setAnchor({ right: Math.max(12, vp.w - r.right), bottom: Math.max(12, vp.h - r.top + 10) })
+  }, [open, vp.w, vp.h])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+
+  const pick = (id: string) => {
+    if (cool) return
+    onReact(id)
+    haptic()
+    setCoolUntil(Date.now() + COOLDOWN)
+    setOpen(false)
+  }
+
+  const cell = sheet ? Math.min(76, Math.floor((vp.w - 24 - 3 * 6 - 16) / 4)) : 76
+  const grid = (
+    <div className="grid grid-cols-4 gap-1.5">
+      {STICKERS.map((s, i) => (
+        <motion.button
+          key={s.id}
+          initial={{ opacity: 0, scale: 0.6, y: 8 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 520, damping: 26, delay: 0.015 * i }}
+          whileHover={{ scale: 1.08, rotate: -3 }}
+          whileTap={{ scale: 0.88 }}
+          onClick={() => pick(s.id)}
+          aria-label={s.caption}
+          title={s.caption}
+          className="grid place-items-center rounded-2xl p-1 transition-colors hover:bg-haze/8 focus-visible:bg-haze/10 focus-visible:outline-none"
+          style={{ width: cell + 8, height: cell + 8 }}
+        >
+          <Sticker id={s.id} size={cell} />
+        </motion.button>
+      ))}
+    </div>
+  )
+
+  return (
+    <>
+      <button
+        ref={btn}
+        onClick={() => setOpen((o) => !o)}
+        aria-label="Стікери"
+        aria-expanded={open}
+        className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-full border transition ${
+          open ? 'border-accent/50 bg-accent/15' : 'border-line/15 bg-chip hover:bg-haze/5'
+        }`}
+      >
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: cool ? 0.45 : 1 }}>
+          {/* a little sticker with a peeled corner */}
+          <path d="M20 13.5V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h6.5z" />
+          <path d="M13.5 20c0-3.6 2.9-6.5 6.5-6.5" />
+          <circle cx="9.3" cy="10" r="0.9" fill="var(--color-accent)" stroke="none" />
+          <circle cx="14.7" cy="10" r="0.9" fill="var(--color-accent)" stroke="none" />
+          <path d="M9.5 14.2s1 1.1 2.5 1.1" />
+        </svg>
+        {cool && (
+          <svg className="pointer-events-none absolute inset-0 -rotate-90" viewBox="0 0 44 44">
+            <motion.circle
+              cx="22"
+              cy="22"
+              r="20.5"
+              fill="none"
+              stroke="var(--color-accent)"
+              strokeWidth="2"
+              strokeLinecap="round"
+              initial={{ pathLength: 1 }}
+              animate={{ pathLength: 0 }}
+              transition={{ duration: COOLDOWN / 1000, ease: 'linear' }}
+            />
+          </svg>
+        )}
+      </button>
+      {createPortal(
+        <AnimatePresence>
+          {open && (
+            <motion.div key="bg" className="fixed inset-0 z-[90]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} style={{ background: sheet ? 'rgb(10 10 40 / .45)' : 'transparent' }} />
+          )}
+          {open && sheet && (
+            <motion.div
+              key="sheet"
+              role="dialog"
+              aria-label="Стікери"
+              className="sheet fixed inset-x-0 bottom-0 z-[91] rounded-t-panel px-3 pt-2 shadow-panel"
+              style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 14px)', paddingLeft: 'max(env(safe-area-inset-left), 12px)', paddingRight: 'max(env(safe-area-inset-right), 12px)' }}
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+              drag="y"
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0, bottom: 0.6 }}
+              onDragEnd={(_, i) => (i.offset.y > 60 || i.velocity.y > 400) && setOpen(false)}
+            >
+              <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-haze/20" />
+              <div className="mb-1.5 flex items-baseline justify-between px-1">
+                <div className="font-display text-base font-extrabold text-fg">Стікери</div>
+                <div className="text-xs text-fg-muted">Шантик передає привіт</div>
+              </div>
+              <div className="flex justify-center">{grid}</div>
+            </motion.div>
+          )}
+          {open && !sheet && anchor && (
+            <motion.div
+              key="pop"
+              role="dialog"
+              aria-label="Стікери"
+              className="sheet fixed z-[91] w-max rounded-panel p-2.5 shadow-panel"
+              style={{ right: anchor.right, bottom: anchor.bottom, transformOrigin: '90% 100%', maxWidth: 'calc(100vw - 24px)' }}
+              initial={{ opacity: 0, y: 12, scale: 0.88 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 480, damping: 30 }}
+            >
+              <div className="mb-1 px-1.5 font-display text-sm font-extrabold text-fg-muted">Стікери</div>
+              {grid}
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
+    </>
+  )
+}
