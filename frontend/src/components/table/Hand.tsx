@@ -68,7 +68,7 @@ export function Hand({ cards, hidden, hiddenCount, width, cardW, canPlay, legal,
         const isLegal = it.card != null && legal.has(it.card)
         const playable = canPlay && isLegal
         const dimmed = canPlay && !isLegal
-        const y = t * t * sag - sag + (isSel ? -LIFT : 0) + (dimmed ? 8 : 0)
+        const y = t * t * sag - sag + (isSel ? -LIFT : 0) + (dimmed ? 8 : 0) + (playable && !isSel ? -4 : 0)
         const mountFaceDown = !firstRender.current
         const dealDelay = deal.active ? deal.arrival(i) : 0
         const flipDelay = deal.active ? deal.end + i * 0.025 : i * 0.03

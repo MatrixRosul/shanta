@@ -13,33 +13,9 @@ import { ModeIcons, PlaceBadge } from '../components/profile'
 import { useGame } from '../store/game'
 import { Button } from '../components/ui/Button'
 import { Logo } from '../components/ui/Logo'
-import { PlayingCard } from '../components/cards/PlayingCard'
+import { HeroFan } from '../components/ui/HeroFan'
 import { MOCK_ENABLED } from '../api/config'
 import { ActiveRoomsHero } from '../components/rooms/ActiveRooms'
-
-const HERO = ['AH', 'KD', '7S', 'QC', '10H']
-
-export function HeroFan({ w = 70 }: { w?: number }) {
-  return (
-    <div className="relative mx-auto" style={{ width: w * 3.4, height: w * 1.75 }}>
-      {HERO.map((c, i) => {
-        const k = i - 2
-        return (
-          <motion.div
-            key={c}
-            className="absolute left-1/2 top-2"
-            style={{ marginLeft: -w / 2, transformOrigin: '50% 160%', zIndex: c === '7S' ? 10 : i }}
-            initial={{ rotate: 0, y: 30, opacity: 0 }}
-            animate={{ rotate: k * 13, y: Math.abs(k) * 5 + (c === '7S' ? -8 : 0), opacity: 1 }}
-            transition={{ delay: 0.15 + i * 0.07, type: 'spring', stiffness: 160, damping: 18 }}
-          >
-            <PlayingCard card={c} w={w} shadow="lg" />
-          </motion.div>
-        )
-      })}
-    </div>
-  )
-}
 
 export function Home() {
   const user = useAuth((s) => s.user)

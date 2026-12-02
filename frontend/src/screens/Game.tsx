@@ -1,12 +1,10 @@
 import { fmtScore } from '../lib/format'
-import { alpha } from '../lib/theme'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CardCode, LegalPlay, RoomState } from '../protocol'
 import { mySeatOf, useGame } from '../store/game'
 import { useElementSize } from '../lib/hooks'
 import { modeHasBids } from '../lib/cards'
-import { haptic } from '../lib/format'
 import { navigate } from '../lib/router'
 import { computeGeometry, relIndex, useSizes, type Point } from '../components/table/geometry'
 import { FirstBadge, Seat } from '../components/table/Seat'
@@ -19,7 +17,9 @@ import { TakenPile } from '../components/table/TakenPile'
 import { LastTrickPeek } from '../components/table/LastTrick'
 import { Hud } from '../components/table/Hud'
 import { BidPanel } from '../components/table/BidPanel'
-import { FeltLogo } from '../components/table/FeltLogo'
+import { TurnGlow } from '../components/table/TurnGlow'
+import { playTick, useTurnAttention, useUrgency } from '../lib/turnAttention'
+import { usePrefs } from '../store/prefs'
 import { SevenSheet } from '../components/table/SevenSheet'
 import { DealResults } from '../components/table/DealResults'
 import { ReactionBar, ReactionLayer } from '../components/table/Reactions'
@@ -91,9 +91,6 @@ export function GameScreen({ room }: { room: RoomState }) {
   const canPlay = game.phase === 'playing' && myTurn && !!game.legal_plays
   const legal = useMemo(() => new Set((game.legal_plays ?? []).map((p) => p.card)), [game.legal_plays])
 
-  useEffect(() => {
-    if (myTurn && (game.phase === 'playing' || game.phase === 'bidding')) haptic(20)
-  }, [myTurn, game.phase])
 
   useEffect(() => {
     if (!canPlay) setSevenOptions(null)
@@ -133,6 +130,16 @@ export function GameScreen({ room }: { room: RoomState }) {
 
   // ---- derived table bits ----
   const totalSeconds = room.config.turn_seconds
+  const reduceMotion = useReducedMotion()
+  // "Твій хід" attention: only once the deal has landed and I actually have something to do.
+  const attn =
+    myTurn &&
+    !dealing &&
+    ((game.phase === 'bidding' && game.allowed_bids != null) || (game.phase === 'playing' && game.legal_plays != null))
+  const turnId = useTurnAttention(attn)
+  const urgency = useUrgency(attn, game.turn_deadline, totalSeconds)
+  const handDown = !attn && !dealing
+  const bidGame = dealing && game.allowed_bids ? { ...game, allowed_bids: null } : game
   // Тьомка bidding: the trump card exists but is not revealed yet. (trump_card may be 7♠ with trump = null.)
   const darkHidden = game.hand_hidden && game.trump_card == null
   const dealt = n * game.hand_size
@@ -170,21 +177,36 @@ export function GameScreen({ room }: { room: RoomState }) {
             active={myTurn && (game.phase === 'bidding' || game.phase === 'playing')}
             deadline={game.turn_deadline}
             totalSeconds={totalSeconds}
+            urgency={attn ? urgency : undefined}
           />
           {game.first_seat === mySeat && <FirstBadge />}
         </div>
         <div className="min-w-0 flex-1">
           <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={status}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.18 }}
-              className={`truncate text-sm font-semibold ${myTurn && game.phase !== 'trick_complete' ? 'text-accent-hi' : 'text-fg/80'}`}
-            >
-              {status}
-            </motion.div>
+            {attn ? (
+              <motion.div
+                key={`turn-${status}`}
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.14 } }}
+                transition={{ type: 'spring', stiffness: 520, damping: 20 }}
+                className="-ml-2 inline-block max-w-full origin-left truncate rounded-full px-2 py-px text-sm font-bold text-accent-hi transition-colors"
+                style={{ background: urgency === 'calm' ? 'rgb(255 196 119 / .14)' : 'rgb(255 160 90 / .2)' }}
+              >
+                {status}
+              </motion.div>
+            ) : (
+              <motion.div
+                key={status}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18 }}
+                className={`truncate text-sm font-semibold ${myTurn && game.phase !== 'trick_complete' ? 'text-accent-hi' : 'text-fg/80'}`}
+              >
+                {status}
+              </motion.div>
+            )}
           </AnimatePresence>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-fg/50">
             {me && <BidBadge bid={me.bid} taken={me.taken} hasBids={hasBids} size="md" />}
@@ -211,6 +233,7 @@ export function GameScreen({ room }: { room: RoomState }) {
 
   return (
     <div className="felt fixed inset-0 flex select-none flex-col overflow-hidden px-safe" style={{ touchAction: 'none' }}>
+      <TurnGlow active={attn} urgency={urgency} turnId={turnId} />
       <div className="relative z-30" style={sizes.desktop ? { zoom: sizes.ui } : undefined}>
         <Hud game={game} onMenu={() => setPanel('menu')} onScores={() => setPanel('scores')} darkMultiplier={room.config.dark_multiplier} />
       </div>
@@ -242,7 +265,6 @@ export function GameScreen({ room }: { room: RoomState }) {
                 height: geo.H - 20,
               }}
             />
-            <FeltLogo x={geo.center.x} y={geo.center.y + geo.ry * 0.52} width={Math.min(geo.W - 20, geo.rx * 2.04)} />
             <div
               className="absolute"
               style={{
@@ -327,10 +349,10 @@ export function GameScreen({ room }: { room: RoomState }) {
         {sizes.desktop ? (
           // Desktop: scale the dock (chips ≈48–55px) without touching its layout.
           <div className="absolute inset-x-0 bottom-0 z-40 h-0" style={{ zoom: Math.min(1.25, Math.max(1.09, sizes.ui * 0.9)) }}>
-            <BidPanel game={game} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
+            <BidPanel game={bidGame} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
           </div>
         ) : (
-          <BidPanel game={game} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
+          <BidPanel game={bidGame} onBid={(value) => send({ type: 'bid', value })} onHeight={setBidPanelH} />
         )}
       </div>
 
@@ -342,15 +364,6 @@ export function GameScreen({ room }: { room: RoomState }) {
         className="relative z-30 pb-[max(env(safe-area-inset-bottom),6px)]"
         style={{ minHeight: handHeight(sizes.handW) }}
       >
-        {myTurn && game.phase === 'playing' && (
-          <motion.div
-            layoutId="turn-glow"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-full"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            style={{ background: `radial-gradient(60% 70% at 50% 100%, ${alpha('accent', 16)}, transparent 70%)` }}
-          />
-        )}
         {sizes.landscape && (
           <>
             <div className="absolute bottom-3 left-1 z-40 w-[150px]">{myStrip}</div>
@@ -358,7 +371,12 @@ export function GameScreen({ room }: { room: RoomState }) {
           </>
         )}
         {hsize.width > 0 && (
-          <div style={sizes.landscape ? { marginLeft: 160, marginRight: 160 } : undefined}>
+          <motion.div
+            style={sizes.landscape ? { marginLeft: 160, marginRight: 160 } : undefined}
+            initial={false}
+            animate={{ y: handDown ? 8 : 0, filter: handDown ? 'brightness(0.9) saturate(0.82)' : 'brightness(1) saturate(1)' }}
+            transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 26 }}
+          >
           <Hand
             cards={game.hand}
             hidden={game.hand_hidden}
@@ -372,7 +390,7 @@ export function GameScreen({ room }: { room: RoomState }) {
             onPlay={play}
             deal={dealTiming}
           />
-          </div>
+          </motion.div>
         )}
       </div>
 
@@ -385,6 +403,7 @@ export function GameScreen({ room }: { room: RoomState }) {
           <MenuItem onClick={() => navigate('/me')} title="Мій профіль" hint="Статистика та історія ігор" />
           <MenuItem onClick={() => setPanel('leave')} title="Вийти з кімнати" hint={`Код ${room.code}`} danger />
         </div>
+        <TurnPrefs />
       </Sheet>
       <Sheet open={panel === 'scores'} onClose={() => setPanel(null)} title="Таблиця очок" wide>
         <Scoreboard game={game} players={room.players} me={room.me} />
@@ -424,5 +443,46 @@ function MenuItem({ title, hint, onClick, danger }: { title: string; hint: strin
         <path d="M9 6l6 6-6 6" />
       </svg>
     </button>
+  )
+}
+
+/** «Твій хід» signals: optional soft tick, vibration (phones). Stored on this device. */
+function TurnPrefs() {
+  const { turnSound, vibration, set } = usePrefs()
+  const canVibrate = typeof navigator.vibrate === 'function'
+  return (
+    <div className="mt-4 rounded-2xl border border-line/10 px-4 py-1">
+      <PrefRow
+        label="Звук ходу"
+        hint="Тихий сигнал, коли твій хід"
+        on={turnSound}
+        onChange={(v) => {
+          set({ turnSound: v })
+          if (v) playTick()
+        }}
+      />
+      {canVibrate && <PrefRow label="Вібрація" hint="Коротко, коли твій хід" on={vibration} onChange={(v) => set({ vibration: v })} />}
+    </div>
+  )
+}
+
+function PrefRow({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex min-h-14 cursor-pointer items-center justify-between gap-3 border-b border-line/8 py-2 last:border-b-0">
+      <span>
+        <span className="block font-medium lg:text-[16px]">{label}</span>
+        <span className="block text-xs text-fg/45 lg:text-[13px]">{hint}</span>
+      </span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        onClick={() => onChange(!on)}
+        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${on ? 'bg-accent' : 'bg-haze/12'}`}
+      >
+        <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-fg shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+      </button>
+    </label>
   )
 }

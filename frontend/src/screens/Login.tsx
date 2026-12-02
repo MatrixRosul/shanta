@@ -5,7 +5,7 @@ import { navigate } from '../lib/router'
 import { takeNext, useAuth } from '../store/auth'
 import { Button } from '../components/ui/Button'
 import { Logo } from '../components/ui/Logo'
-import { HeroFan } from './Home'
+import { HeroFan } from '../components/ui/HeroFan'
 import { MOCK_ENABLED } from '../api/config'
 
 type Tab = 'login' | 'register'

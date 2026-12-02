@@ -1,23 +1,34 @@
 import { animate, motion, useMotionValue, useTransform } from 'motion/react'
 import { useEffect } from 'react'
+import { useReducedMotion } from 'motion/react'
+import type { Urgency } from '../../lib/turnAttention'
 
 interface Props {
   size: number
   active: boolean
   deadline: number | null
   totalSeconds: number
+  /** My own ring: brighter amber; warms to orange and pulses in the last 10 s (never red). */
+  urgency?: Urgency
 }
 
 /** Glowing ring around an avatar; drains smoothly until the turn deadline. */
-export function TurnRing({ size, active, deadline, totalSeconds }: Props) {
+export function TurnRing({ size, active, deadline, totalSeconds, urgency }: Props) {
+  const reduce = useReducedMotion()
+  const mine = urgency != null
   const pad = 5
   const d = size + pad * 2
   const r = d / 2 - 2
   const c = 2 * Math.PI * r
   const progress = useMotionValue(1)
   const offset = useTransform(progress, (p) => c * (1 - p))
+  const mineColor = urgency === 'soon' ? 'rgb(255 170 100)' : urgency === 'now' ? 'rgb(255 150 80)' : 'var(--color-accent-hi)'
   const stroke = useTransform(progress, (p) =>
-    p > 0.33 ? 'var(--color-accent)' : p > 0.15 ? 'var(--color-warn)' : 'var(--color-loss)',
+    p > 0.33
+        ? 'var(--color-accent)'
+        : p > 0.15
+          ? 'var(--color-warn)'
+          : 'var(--color-loss)',
   )
 
   useEffect(() => {
@@ -41,13 +52,21 @@ export function TurnRing({ size, active, deadline, totalSeconds }: Props) {
       className="pointer-events-none absolute"
       style={{ left: -pad, top: -pad, rotate: -90 }}
       initial={{ opacity: 0, scale: 0.85 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ type: 'spring', stiffness: 400, damping: 26 }}
+      animate={
+        mine && urgency !== 'calm' && !reduce
+          ? { opacity: urgency === 'now' ? [0.7, 1, 0.7] : [0.8, 1, 0.8], scale: urgency === 'now' ? [1, 1.05, 1] : 1 }
+          : { opacity: 1, scale: 1 }
+      }
+      transition={
+        mine && urgency !== 'calm' && !reduce
+          ? { duration: 1, repeat: Infinity, ease: 'easeInOut' }
+          : { type: 'spring', stiffness: 400, damping: 26 }
+      }
       aria-hidden
     >
       <defs>
-        <filter id="ringGlow" x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="2.2" result="b" />
+        <filter id={mine ? "ringGlowMine" : "ringGlow"} x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation={mine ? 3 : 2.2} result="b" />
           <feMerge>
             <feMergeNode in="b" />
             <feMergeNode in="SourceGraphic" />
@@ -64,8 +83,8 @@ export function TurnRing({ size, active, deadline, totalSeconds }: Props) {
           strokeWidth={3}
           strokeLinecap="round"
           strokeDasharray={c}
-          style={{ strokeDashoffset: offset, stroke }}
-          filter="url(#ringGlow)"
+          style={{ strokeDashoffset: offset, stroke: mine ? mineColor : stroke }}
+          filter={mine ? "url(#ringGlowMine)" : "url(#ringGlow)"}
         />
       ) : (
         <motion.circle
@@ -73,9 +92,9 @@ export function TurnRing({ size, active, deadline, totalSeconds }: Props) {
           cy={d / 2}
           r={r}
           fill="none"
-          stroke="var(--color-accent)"
-          strokeWidth={3}
-          filter="url(#ringGlow)"
+          stroke={mine ? mineColor : 'var(--color-accent)'}
+          strokeWidth={mine ? 3.5 : 3}
+          filter={mine ? "url(#ringGlowMine)" : "url(#ringGlow)"}
           animate={{ opacity: [0.45, 1, 0.45] }}
           transition={{ repeat: Infinity, duration: 1.6, ease: 'easeInOut' }}
         />
