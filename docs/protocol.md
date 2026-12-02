@@ -92,6 +92,7 @@ type GameView = {
     score: number                  // загальний рахунок партії
   }[]
   trick: { seat: number; card: CardCode; seven_mode: SevenMode | null; declared_suit: Suit | null }[]
+  my_last_trick: { seat: number; card: string; seven_mode: string | null; declared_suit: string | null }[] | null  // ЛИШЕ для глядача: його остання забрана взятка в цій роздачі (правила §6.1.6)
   trick_winner_seat: number | null // заповнено у фазі trick_complete
   allowed_bids: number[] | null    // лише коли мій хід замовляти
   legal_plays: { card: CardCode; seven_mode: SevenMode | null; declared_suit: Suit | null }[] | null  // лише коли мій хід

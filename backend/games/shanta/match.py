@@ -195,6 +195,8 @@ class ShantaMatch:
         self.trick: list[Play] = []
         self.trick_winner_seat: int | None = None
         self.last_trick = []
+        # rules §6.1.6: each player may peek at their own most recent trick (this deal only)
+        self.last_won: list[list[Play] | None] = [None] * self.n
         self.turn: int | None = self.first_seat
         self.phase = Phase.BIDDING if spec.mode.has_bidding else Phase.PLAYING
 
@@ -253,8 +255,10 @@ class ShantaMatch:
         """Move past a pause phase (trick on the table / deal results)."""
         if self.phase is Phase.TRICK_COMPLETE:
             self.last_trick = self.trick
-            self.trick = []
             winner = self.trick_winner_seat
+            if winner is not None:
+                self.last_won[winner] = self.trick
+            self.trick = []
             self.trick_winner_seat = None
             if any(self.hands):
                 self.phase = Phase.PLAYING
@@ -347,6 +351,9 @@ class ShantaMatch:
             ],
             "trick": [_play_dict(p) for p in self.trick],
             "trick_winner_seat": self.trick_winner_seat,
+            "my_last_trick": [_play_dict(p) for p in self.last_won[seat]]
+            if seat is not None and 0 <= seat < self.n and self.last_won[seat]
+            else None,
             "allowed_bids": my_bids,
             "legal_plays": [_play_dict(p, with_seat=False) for p in my_plays] if my_plays is not None else None,
             "history": self.history,

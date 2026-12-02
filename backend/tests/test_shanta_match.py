@@ -216,3 +216,25 @@ def test_view_contains_schedule_roadmap():
     assert len(sched) == m.view(0)["deals_total"] == 21
     assert sched[0] == {"mode": "standard", "hand_size": 1}
     assert [d["mode"] for d in sched[-4:]] == ["no_trump", "plus", "minus", "dark"]
+
+
+def test_my_last_trick_is_private_and_only_the_latest():
+    """Rules §6.1.6: a player sees only their own most recent trick, nobody else's."""
+    m = ShantaMatch(3, MatchConfig(modes=[ModeType.PLUS]), rng=random.Random(5))  # no bidding, 12 cards
+    won: dict[int, list[str]] = {}
+    for _ in range(4):  # play four tricks
+        while m.phase is Phase.PLAYING:
+            seat = m.turn
+            p = m.legal_plays(seat)[0]
+            m.play(seat, p.card, p.seven_mode, p.declared_suit)
+        cards = [p.card.code for p in m.trick]
+        winner = m.trick_winner_seat
+        m.advance()
+        won[winner] = cards
+        for s in range(3):
+            v = m.view(s)
+            mine = [p["card"] for p in v["my_last_trick"]] if v["my_last_trick"] else None
+            assert mine == won.get(s)  # own latest trick only (overwritten by newer ones)
+    assert m.view(None)["my_last_trick"] is None  # spectators see nothing
+    m._start_deal(1)
+    assert all(m.view(s)["my_last_trick"] is None for s in range(3))  # reset each deal
