@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from app import auth, history
+from app import auth, history, memes
 from app.auth import CurrentUser
 from app.db import close_db, init_db
 from app.rooms import RoomManager
@@ -28,6 +28,7 @@ async def lifespan(_: FastAPI):
             manager.cleanup()
 
     await init_db()
+    await memes.load_meme_ids()
     task = asyncio.create_task(janitor())
     yield
     task.cancel()
@@ -43,6 +44,7 @@ app.add_middleware(
 )
 app.include_router(auth.router)
 app.include_router(history.router)
+app.include_router(memes.router)
 
 
 class SessionOut(BaseModel):

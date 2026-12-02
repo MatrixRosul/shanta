@@ -195,3 +195,18 @@ type GameDetail = GameSummary & {
 `RoomState.players[]` отримує поле `user_id: string | null`.
 
 Партія зберігається в історію автоматично, коли переходить у `finished` (для всіх людей у ній; боти — лише як суперники в таблиці).
+
+## Меми (приватні реакції з фото друзів)
+
+Фото **ніколи не лежать у git** (`assets/memes/` у .gitignore). Обробка: `backend/scripts/make_memes.py`,
+завантаження на сервер: `backend/scripts/upload_memes.py` (потрібен `ADMIN_TOKEN`). Картинки зберігаються в БД.
+
+| Метод | Шлях | Відповідь |
+|---|---|---|
+| GET | `/api/memes` (Bearer) | `[{id, caption, url}]` у потрібному порядку; `url` = `/api/memes/{id}.webp` |
+| GET | `/api/memes/{id}.webp` (Bearer) | WEBP ~384px (квадрат з кремовою рамкою й прозорим фоном), `Cache-Control: private` |
+
+Оскільки `<img src>` не шле заголовок Authorization, клієнт завантажує картинку через `fetch` з Bearer і показує через blob URL.
+
+Реакція мемом: `{"type": "react", "sticker": "meme:<id>"}` → `{"type": "reaction", "player_id": "...", "sticker": "meme:<id>"}`.
+Сервер приймає лише id наявних мемів. Підпис показує клієнт (стрічка як у стікерів), тож він не «запечений» у картинку.

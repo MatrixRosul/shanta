@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from fastapi import WebSocket
 
-from app import history
+from app import history, memes
 from app.db import utcnow
 
 from engine.cards import Card, Suit
@@ -159,7 +159,7 @@ class Room:
         kind = msg.get("type")
         if kind == "react":
             sticker = msg.get("sticker")
-            if sticker not in STICKERS:
+            if not isinstance(sticker, str) or not (sticker in STICKERS or memes.is_valid_reaction_meme(sticker)):
                 await ws.send_json({"type": "error", "message": "Невідомий стікер"})
                 return
             now = time.time()

@@ -8,3 +8,7 @@ dist/
 .DS_Store
 *.db
 *.db-journal
+
+# Private meme photos — never commit
+assets/memes/
+backend/private/
