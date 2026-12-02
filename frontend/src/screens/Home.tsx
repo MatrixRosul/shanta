@@ -2,7 +2,7 @@ import { motion } from 'motion/react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { getBackend, ApiError } from '../api'
 import { navigate } from '../lib/router'
-import { listSessions, saveSession } from '../lib/session'
+import { saveSession } from '../lib/session'
 import { useAuth } from '../store/auth'
 import { createAndOpenRoom } from '../lib/account'
 import { fmtScore, fmtWhen } from '../lib/format'
@@ -14,6 +14,7 @@ import { Button } from '../components/ui/Button'
 import { Logo } from '../components/ui/Logo'
 import { PlayingCard } from '../components/cards/PlayingCard'
 import { MOCK_ENABLED } from '../api/config'
+import { ActiveRoomsHero } from '../components/rooms/ActiveRooms'
 
 const HERO = ['AH', 'KD', '7S', 'QC', '10H']
 
@@ -43,7 +44,6 @@ export function Home() {
   const user = useAuth((s) => s.user)
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState<null | 'create' | 'join'>(null)
-  const [recent] = useState(() => listSessions().filter((r) => MOCK_ENABLED || !r.code.startsWith('DEMO')).slice(0, 3))
   const [games, setGames] = useState<GameSummary[] | null>(null)
   const toast = useGame((s) => s.toast)
 
@@ -106,6 +106,10 @@ export function Home() {
           </span>
         </motion.button>
 
+        <div className="mt-3">
+          <ActiveRoomsHero />
+        </div>
+
         <div className="flex flex-1 flex-col justify-center py-4">
           <HeroFan w={62} />
           <Logo size={52} />
@@ -145,20 +149,6 @@ export function Home() {
             </div>
           </motion.form>
 
-          {recent.length > 0 && (
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-sm">
-              <span className="text-fg/40">Повернутись:</span>
-              {recent.map((r) => (
-                <button
-                  key={r.code}
-                  onClick={() => navigate(`/r/${r.code}`)}
-                  className="h-11 rounded-full border border-line/20 bg-night/25 px-4 font-display font-black tabular tracking-[0.15em] text-accent-hi transition hover:bg-accent/10"
-                >
-                  {r.code}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <RecentGames games={games} />

@@ -1,0 +1,209 @@
+// "Активні ігри": rooms I still have a seat in (GET /api/me/rooms), with one-tap rejoin.
+import { AnimatePresence, motion } from 'motion/react'
+import { useCallback, useEffect, useState } from 'react'
+import { ApiError, getBackend } from '../../api'
+import { navigate } from '../../lib/router'
+import { saveSession } from '../../lib/session'
+import { fmtScore, fmtWhen } from '../../lib/format'
+import { useAuth } from '../../store/auth'
+import { useGame } from '../../store/game'
+import type { ActiveRoom } from '../../protocol'
+import { Avatar } from '../ui/Avatar'
+import { Button } from '../ui/Button'
+
+/**
+ * The list, refreshed on mount, window focus, tab becoming visible and once a minute.
+ * `null` = first load still pending; errors hide the block (empty list).
+ */
+export function useActiveRooms() {
+  const [rooms, setRooms] = useState<ActiveRoom[] | null>(null)
+  const [slow, setSlow] = useState(false) // skeleton only when the first load takes >300 ms
+
+  const refresh = useCallback(async () => {
+    try {
+      const be = await getBackend()
+      setRooms(await be.myRooms())
+    } catch {
+      setRooms([]) // 401 is handled by the REST client; anything else → silently hide
+    }
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+    const t = setTimeout(() => setSlow(true), 300)
+    const onFocus = () => void refresh()
+    const onVis = () => document.visibilityState === 'visible' && void refresh()
+    const tick = setInterval(() => document.visibilityState === 'visible' && void refresh(), 60_000)
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      clearTimeout(t)
+      clearInterval(tick)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [refresh])
+
+  const drop = (code: string) => setRooms((r) => r?.filter((x) => x.code !== code) ?? r)
+  return { rooms, loading: rooms === null && slow, drop }
+}
+
+function useRejoin(drop: (code: string) => void) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const toast = useGame((s) => s.toast)
+  const rejoin = async (code: string) => {
+    setBusy(code)
+    try {
+      const be = await getBackend()
+      const r = await be.joinRoom(code)
+      saveSession(r.code, { player_id: r.player_id, token: r.token, name: useAuth.getState().user?.display_name ?? '' })
+      navigate(`/r/${r.code}`)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return
+      if (err instanceof ApiError && err.status === 404) {
+        drop(code)
+        toast('Цієї гри вже немає', 'info')
+      } else toast(err instanceof ApiError ? err.message : 'Не вдалося повернутися')
+    } finally {
+      setBusy(null)
+    }
+  }
+  return { busy, rejoin }
+}
+
+const statusText = (r: ActiveRoom) => (r.status === 'lobby' || !r.deal ? 'Лобі' : `Роздача ${r.deal.index} з ${r.deal.total}`)
+const since = (r: ActiveRoom) => fmtWhen(new Date(r.last_activity * 1000).toISOString())
+
+function PlayerStack({ players, size }: { players: ActiveRoom['players']; size: number }) {
+  const me = useAuth((s) => s.user?.id)
+  return (
+    <div className="flex items-center">
+      {players.map((p, i) => (
+        <div key={i} className="relative" style={{ marginLeft: i ? -size * 0.28 : 0, zIndex: players.length - i }} title={`${p.name}${p.is_bot ? ' (бот)' : ''}${p.connected ? ' · онлайн' : ''}`}>
+          <div className="rounded-full" style={{ boxShadow: '0 0 0 2px var(--color-night)' }}>
+            <Avatar id={p.user_id ?? `bot:${p.name}`} name={p.name} size={size} bot={p.is_bot} dim={!p.connected && !p.is_bot && p.user_id !== me} />
+          </div>
+          {p.connected && !p.is_bot && (
+            <span className="absolute -bottom-px -right-px rounded-full bg-win" style={{ width: size * 0.3, height: size * 0.3, boxShadow: '0 0 0 2px var(--color-night)' }} />
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Home: prominent cards above everything else. */
+export function ActiveRoomsHero() {
+  const { rooms, loading, drop } = useActiveRooms()
+  const { busy, rejoin } = useRejoin(drop)
+  const hero = rooms?.length === 1 && rooms[0].status === 'playing'
+
+  if (loading) return <div className="glass mb-4 h-[132px] animate-pulse rounded-panel opacity-50" />
+  return (
+    <AnimatePresence initial={true}>
+      {rooms && rooms.length > 0 && (
+        <motion.section
+          key="active"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: 'auto' }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+          className="overflow-visible"
+          aria-label="Активні ігри"
+        >
+          <div className="mb-2 mt-1 flex items-center gap-2 px-1">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent" />
+            </span>
+            <h2 className="font-display text-base font-extrabold text-fg">{hero ? 'Гра чекає на тебе' : 'Активні ігри'}</h2>
+          </div>
+          <div className="flex flex-col gap-3 pb-4">
+            {rooms.map((r, i) => (
+              <motion.div
+                key={r.code}
+                layout
+                initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 26, delay: 0.08 + i * 0.07 }}
+                className={`glass relative rounded-panel p-4 ${hero ? 'border border-accent/45' : ''}`}
+                style={hero ? { boxShadow: '0 0 0 1px rgb(255 196 119 / .25), 0 10px 40px -6px rgb(255 196 119 / .45)' } : undefined}
+              >
+                {hero && (
+                  <motion.div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 rounded-panel"
+                    style={{ background: 'radial-gradient(120% 90% at 0% 0%, rgb(255 196 119 / .22), transparent 60%)' }}
+                    animate={{ opacity: [0.6, 1, 0.6] }}
+                    transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+                  />
+                )}
+                <div className="relative flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-display text-xl font-black tabular tracking-[0.2em] text-accent-hi">{r.code}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-fg/80">
+                      <span className="font-semibold">{statusText(r)}</span>
+                      {r.status === 'playing' && r.score != null && (
+                        <span className={`rounded-full bg-chip px-2 py-px text-xs font-bold tabular ${r.score < 0 ? 'text-loss' : 'text-fg'}`}>{fmtScore(r.score)} оч.</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="shrink-0 pt-1 text-xs text-fg-muted">{since(r)}</div>
+                </div>
+                <div className="relative mt-3 flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <PlayerStack players={r.players} size={30} />
+                    {r.online > 0 && <span className="truncate text-xs text-fg-muted">{r.online} онлайн</span>}
+                  </div>
+                  <Button type="button" variant="primary" size={hero ? 'lg' : 'md'} disabled={busy !== null} onClick={() => void rejoin(r.code)} className="shrink-0">
+                    {busy === r.code ? 'Повертаємось…' : 'Повернутися'}
+                  </Button>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </motion.section>
+      )}
+    </AnimatePresence>
+  )
+}
+
+/** Profile: compact rows at the top of the games list. */
+export function ActiveRoomsCompact() {
+  const { rooms, drop } = useActiveRooms()
+  const { busy, rejoin } = useRejoin(drop)
+  if (!rooms || rooms.length === 0) return null
+  return (
+    <section className="mb-5" aria-label="Активні">
+      <h2 className="mb-2 px-1 font-display text-base font-extrabold text-fg">Активні</h2>
+      <div className="flex flex-col gap-2">
+        {rooms.map((r, i) => (
+          <motion.button
+            key={r.code}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.05 }}
+            whileTap={{ scale: 0.98 }}
+            disabled={busy !== null}
+            onClick={() => void rejoin(r.code)}
+            className="glass flex w-full items-center gap-3 rounded-[20px] border border-accent/20 p-3 text-left transition hover:border-accent/45"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline gap-2">
+                <span className="font-display font-black tabular tracking-[0.15em] text-accent-hi">{r.code}</span>
+                <span className="truncate text-sm text-fg/80">{statusText(r)}</span>
+                {r.status === 'playing' && r.score != null && <span className="text-sm font-bold tabular text-fg">{fmtScore(r.score)}</span>}
+              </div>
+              <div className="mt-1 flex items-center gap-2">
+                <PlayerStack players={r.players} size={22} />
+                <span className="truncate text-[11px] text-fg-muted">{since(r)}</span>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-sm font-bold text-accent-fg">{busy === r.code ? '…' : 'Повернутися'}</span>
+          </motion.button>
+        ))}
+      </div>
+    </section>
+  )
+}

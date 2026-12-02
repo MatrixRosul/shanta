@@ -66,6 +66,29 @@ async def create_room(user: CurrentUser) -> SessionOut:
     return SessionOut(code=room.code, player_id=p.id, token=p.token)
 
 
+@app.get("/api/me/rooms")
+async def my_rooms(user: CurrentUser) -> list[dict]:
+    """Rooms where this user still has a seat (lobby or game in progress) — for one-tap rejoin."""
+    out = []
+    for room in manager.rooms.values():
+        me = room.by_user(user.id)
+        if me is None or room.status == "finished":
+            continue
+        m = room.match
+        humans = [p for p in room.players if not p.is_bot]
+        out.append({
+            "code": room.code,
+            "status": room.status,
+            "players": [{"name": p.name, "is_bot": p.is_bot, "user_id": p.user_id, "connected": p.connected} for p in room.players],
+            "online": sum(1 for p in humans if p.sockets),
+            "deal": None if m is None else {"index": m.deal_index + 1, "total": len(m.schedule)},
+            "score": None if m is None or me.seat is None else m.scores[me.seat],
+            "last_activity": room.last_activity,
+        })
+    out.sort(key=lambda r: -r["last_activity"])
+    return out
+
+
 @app.get("/api/rooms/{code}")
 async def room_info(code: str) -> dict:
     room = manager.get(code)

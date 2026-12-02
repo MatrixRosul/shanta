@@ -119,3 +119,7 @@ All colours, radii and shadows are tokens in `src/index.css` (`@theme`): `dusk`/
 - `store/memes.ts` fetches `GET /api/memes` once per session after login, then each image via `fetch` + Bearer → blob → object URL (3 at a time). URLs live in memory only and are revoked when the auth token changes (logout / 401). Images never go to localStorage or the bundle; ids are never hardcoded.
 - Reaction payload: `meme:<id>`. At the table (`MemePop` in `components/table/Reactions.tsx`) a meme pops near the sender's seat (~120px desktop / ~100px phone), caption ribbon below (2 lines max), ~3.2 s. If the image hasn't loaded yet the caption ribbon shows alone; unknown ids are ignored.
 - Mock mode (`mock/memes.ts`): 3 generated SVG placeholders (no photos); bots sometimes react with them.
+
+## Активні ігри (quick rejoin)
+
+`components/rooms/ActiveRooms.tsx` reads `GET /api/me/rooms` (on mount, window focus, `visibilitychange`, every 60 s while visible; errors hide the block, skeleton only after 300 ms). Home shows prominent cards above create/join (a single `playing` room gets the amber "hero" style); Profile shows compact rows («Активні») above «Мої ігри». «Повернутися» → `joinRoom(code)` (server returns the same seat/token) → session saved → `/r/CODE`. A 404 on join drops the card; `/r/CODE` for a gone room shows «Цієї гри вже немає». Mock: one fake playing room `DEMOR` when no mock room is open.

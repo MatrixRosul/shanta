@@ -5,7 +5,7 @@
 // the number of players in game scenes, `&ts=3` to set the turn timer (auto-move when it runs out).
 import type { Backend, Connection, ConnectionHandlers } from '../api/types'
 import { ApiError } from '../api/types'
-import type { ClientMessage, MatchConfig, PlayerInfo, RoomInfo, SessionResponse } from '../protocol'
+import type { ActiveRoom, ClientMessage, MatchConfig, PlayerInfo, RoomInfo, SessionResponse } from '../protocol'
 import { DEFAULT_CONFIG, MockMatch, roomState, sortHand } from './engine'
 import { STICKERS } from '../components/stickers'
 import { mockMemeIds, mockMemes } from './memes'
@@ -307,6 +307,40 @@ export const mockBackend: Backend = {
   game: accounts.game,
   memes: mockMemes.memes,
   memeImage: mockMemes.memeImage,
+  async myRooms(): Promise<ActiveRoom[]> {
+    const user = await authed()
+    const mine = [...rooms.values()].filter((r) => r.status !== 'finished' && r.players.some((p) => p.user_id === user.id))
+    const out: ActiveRoom[] = mine.map((r) => {
+      const me = r.players.find((p) => p.user_id === user.id)!
+      return {
+        code: r.code,
+        status: r.status === 'playing' ? 'playing' : 'lobby',
+        players: r.players.map((p) => ({ name: p.name, is_bot: p.is_bot, user_id: p.user_id ?? null, connected: p.connected })),
+        online: r.players.filter((p) => p.connected).length,
+        deal: r.match ? { index: r.match.dealIndex + 1, total: r.match.schedule.length } : null,
+        score: r.match ? (r.match.scores[me.seat] ?? 0) : null,
+        last_activity: Date.now() / 1000 - 30,
+      }
+    })
+    if (out.length) return out
+    // Nothing open in this tab → one fake "you left mid-game" room (rejoining creates it).
+    return [
+      {
+        code: 'DEMOR',
+        status: 'playing',
+        players: [
+          { name: user.display_name, is_bot: false, user_id: user.id, connected: false },
+          { name: 'Остап', is_bot: true, user_id: null, connected: true },
+          { name: 'Соломія', is_bot: false, user_id: 'mock-friend', connected: true },
+          { name: 'Марічка', is_bot: true, user_id: null, connected: true },
+        ],
+        online: 3,
+        deal: { index: 7, total: 23 },
+        score: 42,
+        last_activity: Date.now() / 1000 - 12 * 60,
+      },
+    ]
+  },
 
   async createRoom(): Promise<SessionResponse> {
     const user = await authed()

@@ -8,6 +8,7 @@ import { useGame } from '../store/game'
 import { Button } from '../components/ui/Button'
 import { Logo } from '../components/ui/Logo'
 import { HeroFan } from './Home'
+import { PlayingCard } from '../components/cards/PlayingCard'
 import { Lobby } from './Lobby'
 import { GameScreen } from './Game'
 import { FinalScreen } from './Final'
@@ -32,7 +33,7 @@ export function RoomScreen({ code }: { code: string }) {
       toast('Хост прибрав тебе з кімнати', 'info')
       navigate('/', true)
     } else {
-      toast('Сесія недійсна — приєднайся знову', 'info')
+      // Stale session: the join form rejoins at once (same seat) or explains that the room is gone.
       setSession(null)
     }
   }, [fatal, toast])
@@ -100,6 +101,8 @@ function JoinForm({ code, onJoined }: { code: string; onJoined: (s: StoredSessio
     void join()
   }, [join, missing])
 
+  if (missing) return <RoomGone code={code} />
+
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
       <div className="mx-auto flex min-h-dvh-safe max-w-md flex-col justify-center px-5 py-[calc(env(safe-area-inset-top)+24px)]">
@@ -110,9 +113,7 @@ function JoinForm({ code, onJoined }: { code: string; onJoined: (s: StoredSessio
             <div className="text-xs uppercase tracking-[0.2em] text-fg/45">Запрошення до гри</div>
             <div className="mt-1 font-display font-black tabular text-3xl tracking-[0.3em] text-accent-hi">{code}</div>
             <div className="mt-1 min-h-5 text-sm text-fg/50">
-              {missing
-                ? 'Такої кімнати немає'
-                : error
+              {error
                   ? <span className="text-loss">{error}</span>
                   : busy
                     ? 'Приєднуємось…'
@@ -123,15 +124,54 @@ function JoinForm({ code, onJoined }: { code: string; onJoined: (s: StoredSessio
                       : ''}
             </div>
           </div>
-          {!missing && (
-            <Button type="button" variant="primary" size="lg" className="w-full" disabled={busy} onClick={() => void join()}>
-              {busy ? 'Приєднуємось…' : `Приєднатися як ${user?.display_name ?? ''}`}
-            </Button>
-          )}
+          <Button type="button" variant="primary" size="lg" className="w-full" disabled={busy} onClick={() => void join()}>
+            {busy ? 'Приєднуємось…' : `Приєднатися як ${user?.display_name ?? ''}`}
+          </Button>
           <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => navigate('/')}>
             На головну
           </Button>
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** The room is gone (expired after 6 h idle, everyone left, or the server restarted). */
+function RoomGone({ code }: { code: string }) {
+  return (
+    <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
+      <div className="mx-auto flex min-h-dvh-safe max-w-md flex-col items-center justify-center px-5 py-[calc(env(safe-area-inset-top)+24px)] text-center">
+        <motion.div
+          className="relative mb-6"
+          style={{ width: 150, height: 120 }}
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 200, damping: 20 }}
+        >
+          {(['AH', '7S', 'KD'] as const).map((c, i) => (
+            <motion.div
+              key={c}
+              className="absolute left-1/2 top-0"
+              style={{ marginLeft: -32, transformOrigin: '50% 150%' }}
+              initial={{ rotate: 0, opacity: 0 }}
+              animate={{ rotate: (i - 1) * 16, opacity: i === 1 ? 0.95 : 0.4, y: i === 1 ? 0 : 6 }}
+              transition={{ delay: 0.15 + i * 0.08, type: 'spring', stiffness: 160, damping: 16 }}
+            >
+              <PlayingCard card={c} w={64} faceUp={i === 1} shadow="lg" />
+            </motion.div>
+          ))}
+        </motion.div>
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="glass w-full rounded-panel p-6">
+          <div className="font-display tabular text-sm font-black tracking-[0.3em] text-fg/40 line-through decoration-accent/50">{code}</div>
+          <h1 className="mt-2 font-display text-2xl font-black text-fg">Цієї гри вже немає</h1>
+          <p className="mt-2 text-sm leading-relaxed text-fg-muted">Кімнати живуть 6 год без активності. Завершені партії зберігаються у твоєму профілі.</p>
+          <Button type="button" variant="primary" size="lg" className="mt-5 w-full" onClick={() => navigate('/', true)}>
+            На головну
+          </Button>
+          <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => navigate('/me')}>
+            Мої ігри
+          </Button>
+        </motion.div>
       </div>
     </div>
   )

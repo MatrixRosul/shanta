@@ -10,6 +10,7 @@ import { createAndOpenRoom, logout } from '../lib/account'
 import { Avatar } from '../components/ui/Avatar'
 import { Button } from '../components/ui/Button'
 import { GameRow, StatCard } from '../components/profile'
+import { ActiveRoomsCompact } from '../components/rooms/ActiveRooms'
 import { Sticker } from '../components/stickers'
 
 const PAGE = 10
@@ -142,7 +143,11 @@ export function ProfileScreen() {
           </motion.button>
         </div>
 
-        <div className="mb-3 mt-7 flex items-baseline justify-between px-1">
+        <div className="mt-7">
+          <ActiveRoomsCompact />
+        </div>
+
+        <div className="mb-3 flex items-baseline justify-between px-1">
           <h2 className="font-display text-xl font-extrabold text-fg">Мої ігри</h2>
           {total != null && total > 0 && <span className="text-sm text-fg/45 tabular">{total} {plural(total, 'гра', 'гри', 'ігор')}</span>}
         </div>

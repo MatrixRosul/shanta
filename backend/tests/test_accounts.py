@@ -131,3 +131,19 @@ def test_places_ranking():
 
     assert places([100, 100, 80]) == [1, 1, 3]
     assert places([-10, 50, 20]) == [3, 1, 2]
+
+
+def test_my_active_rooms(client):
+    c = client
+    h, _ = register(c)
+    h2, _ = register(c, "other_user")
+    assert c.get("/api/me/rooms").status_code == 401
+    assert c.get("/api/me/rooms", headers=h).json() == []
+    s = c.post("/api/rooms", headers=h).json()
+    c.post("/api/rooms", headers=h2)  # someone else's room is not listed
+    rooms = c.get("/api/me/rooms", headers=h).json()
+    assert [r["code"] for r in rooms] == [s["code"]]
+    assert rooms[0]["status"] == "lobby" and rooms[0]["deal"] is None and rooms[0]["online"] == 0
+    # rejoin by code returns the same seat
+    again = c.post(f"/api/rooms/{s['code']}/join", headers=h).json()
+    assert again["player_id"] == s["player_id"] and again["token"] == s["token"]

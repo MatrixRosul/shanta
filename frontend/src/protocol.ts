@@ -168,6 +168,19 @@ export interface GameDetail extends GameSummary {
   history: HistoryEntry[]
 }
 
+/** GET /api/me/rooms — rooms I still have a seat in (newest activity first). */
+export interface ActiveRoom {
+  code: string
+  status: 'lobby' | 'playing'
+  players: { name: string; is_bot: boolean; user_id: string | null; connected: boolean }[]
+  online: number
+  /** 1-based deal number while playing. */
+  deal: { index: number; total: number } | null
+  score: number | null
+  /** unix seconds */
+  last_activity: number
+}
+
 export interface Meme {
   id: string
   caption: string

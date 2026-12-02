@@ -3,6 +3,7 @@ import type {
   GameDetail,
   GamesPage,
   Meme,
+  ActiveRoom,
   MeResponse,
   RoomInfo,
   SessionResponse,
@@ -71,6 +72,7 @@ export const rest = {
   game: (id: string) => request<GameDetail>(`/api/games/${encodeURIComponent(id)}`),
 
   memes: () => request<Meme[]>('/api/memes'),
+  myRooms: () => request<ActiveRoom[]>('/api/me/rooms'),
   async memeImage(url: string): Promise<Blob> {
     const token = authToken()
     let res: Response
