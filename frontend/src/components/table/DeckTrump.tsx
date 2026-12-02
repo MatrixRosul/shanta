@@ -12,12 +12,13 @@ interface Props {
   trumpCard: CardCode | null
   /** Dark-mode bidding: trump exists but is still hidden. */
   trumpHidden: boolean
-  ownerName: string | null
+  /** All 36 cards dealt: the trump was shown, then shuffled back in — its holder is secret. */
+  shuffledIn: boolean
   revealDelay: number
 }
 
 /** Stock pile with the face-up trump card peeking out from underneath. */
-export function DeckTrump({ w, mode, stock, trumpCard, trumpHidden, ownerName, revealDelay }: Props) {
+export function DeckTrump({ w, mode, stock, trumpCard, trumpHidden, shuffledIn, revealDelay }: Props) {
   const h = w * 1.4
   const layers = Math.min(4, Math.max(stock > 0 ? 1 : 0, Math.ceil(stock / 3)))
   const noTrump = mode === 'no_trump'
@@ -82,13 +83,9 @@ export function DeckTrump({ w, mode, stock, trumpCard, trumpHidden, ownerName, r
         </div>
       )}
 
-      {ownerName && trumpCard && (
-        <div className="absolute -bottom-4 left-0 whitespace-nowrap text-[10px] text-fg-muted">
-          {ownerName === 'тебе' ? (
-            <>у <span className="text-accent">тебе</span></>
-          ) : (
-            <>тримає <span className="text-accent">{ownerName}</span></>
-          )}
+      {shuffledIn && trumpCard && (
+        <div className="absolute -bottom-4 left-0 whitespace-nowrap text-[10px] text-fg-muted" title="Козир показали й замішали в колоду — у кого він, невідомо">
+          замішано в колоду
         </div>
       )}
     </div>

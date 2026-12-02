@@ -57,7 +57,6 @@ export class MockMatch {
   scores: number[] = []
   trump: Suit | null = null
   trumpCard: CardCode | null = null
-  trumpOwner: number | null = null
   turn: number | null = null
   deadline: number | null = null
   trick: Play[] = []
@@ -92,19 +91,17 @@ export class MockMatch {
     this.dealIndex = i
     this.firstSeat = firstSeat
     const { mode, size } = this.spec
-    const deck = shuffle(RANKS.flatMap((r) => SUITS.map((s) => r + s)))
+    let deck = shuffle(RANKS.flatMap((r) => SUITS.map((s) => r + s)))
     this.hands = Array.from({ length: this.n }, () => [])
     this.trump = null
     this.trumpCard = null
-    this.trumpOwner = null
     const all = size * this.n === 36
     if (all && mode !== 'no_trump') {
       this.trumpCard = deck[deck.length - 1]
       this.trump = this.trumpCard === '7S' ? null : suitOf(this.trumpCard) // 7♠ as trump card → no trump
-      // the bottom card (index 35) is dealt last, i.e. to the last player in deal order
+      deck = shuffle(deck) // shown, then shuffled back in: its holder stays secret
     }
     for (let k = 0; k < size * this.n; k++) this.hands[(firstSeat + k) % this.n].push(deck[k])
-    if (all && this.trumpCard) this.trumpOwner = (firstSeat + this.n - 1) % this.n
     if (!all && mode !== 'no_trump') {
       this.trumpCard = deck[size * this.n]
       this.trump = this.trumpCard === '7S' ? null : suitOf(this.trumpCard) // 7♠ as trump card → no trump
@@ -272,7 +269,6 @@ export class MockMatch {
       first_seat: this.firstSeat,
       trump: hidden ? null : this.trump,
       trump_card: hidden ? null : this.trumpCard,
-      trump_card_owner_seat: hidden ? null : this.trumpOwner,
       turn_seat: this.turn,
       turn_deadline: this.deadline,
       hand: hidden ? [] : this.hands[seat],

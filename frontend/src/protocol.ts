@@ -76,7 +76,6 @@ export interface GameView {
   first_seat: number
   trump: Suit | null
   trump_card: CardCode | null
-  trump_card_owner_seat: number | null
   turn_seat: number | null
   turn_deadline: number | null
   hand: CardCode[]

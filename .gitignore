@@ -12,3 +12,6 @@ dist/
 # Private meme photos — never commit
 assets/memes/
 backend/private/
+
+# Local demo/test accounts (generated passwords)
+backend/.dev-accounts.local

@@ -134,13 +134,8 @@ export function GameScreen({ room }: { room: RoomState }) {
   // Тьомка bidding: the trump card exists but is not revealed yet. (trump_card may be 7♠ with trump = null.)
   const darkHidden = game.hand_hidden && game.trump_card == null
   const dealt = n * game.hand_size
-  const stock = Math.max(0, 36 - dealt - (game.trump_card && game.trump_card_owner_seat == null ? 1 : 0))
-  const ownerName =
-    game.trump_card_owner_seat != null
-      ? game.trump_card_owner_seat === mySeat
-        ? 'тебе'
-        : (playerBySeat(game.trump_card_owner_seat)?.name ?? null)
-      : null
+  const allDealt = dealt >= 36
+  const stock = Math.max(0, 36 - dealt - (game.trump_card && !allDealt ? 1 : 0))
   const turnName = game.turn_seat != null ? playerBySeat(game.turn_seat)?.name : undefined
   const winnerName = game.trick_winner_seat != null ? playerBySeat(game.trick_winner_seat)?.name : undefined
 
@@ -235,7 +230,7 @@ export function GameScreen({ room }: { room: RoomState }) {
                 stock={dealing ? 36 : stock}
                 trumpCard={game.trump_card}
                 trumpHidden={darkHidden}
-                ownerName={ownerName}
+                shuffledIn={allDealt}
                 revealDelay={dealing && plan ? dealDuration(plan) : 0.1}
               />
             </div>

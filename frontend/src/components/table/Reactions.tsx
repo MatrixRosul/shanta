@@ -5,7 +5,7 @@ import { useGame } from '../../store/game'
 import { useViewport } from '../../lib/hooks'
 import { haptic } from '../../lib/format'
 import { Sticker, STICKERS, STICKER_BY_ID } from '../stickers'
-import { MemeCard } from '../stickers/Meme'
+import { MemeCard, MemeThumb } from '../stickers/Meme'
 import { isMeme, memeId, useMemes } from '../../store/memes'
 import type { Point } from './geometry'
 
@@ -209,10 +209,11 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
     setOpen(false)
   }
 
-  const cell = sheet ? Math.min(76, Math.floor((vp.w - 24 - 3 * 6 - 16) / 4)) : 76
-  const memeCell = sheet ? Math.min(118, Math.floor((vp.w - 24 - 2 * 8 - 24) / 3)) : 108
+  // Compact picker: 4 memes / 5 stickers per row, so the whole set fits in ~2 rows without scrolling.
+  const memeCell = sheet ? Math.min(76, Math.floor((vp.w - 24 - 3 * 6) / 4) - 4) : 72
+  const cell = sheet ? Math.min(52, Math.floor((vp.w - 24 - 4 * 4) / 5) - 6) : 50
   const stickerGrid = (
-    <div className="grid grid-cols-4 gap-1.5">
+    <div className="grid grid-cols-5 gap-1">
       {STICKERS.map((s, i) => (
         <motion.button
           key={s.id}
@@ -224,8 +225,8 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
           onClick={() => pick(s.id)}
           aria-label={s.caption}
           title={s.caption}
-          className="grid place-items-center rounded-2xl p-1 transition-colors hover:bg-haze/8 focus-visible:bg-haze/10 focus-visible:outline-none"
-          style={{ width: cell + 8, height: cell + 8 }}
+          className="grid place-items-center rounded-xl p-0.5 transition-colors hover:bg-haze/8 focus-visible:bg-haze/10 focus-visible:outline-none"
+          style={{ width: cell + 6, height: cell + 6 }}
         >
           <Sticker id={s.id} size={cell} />
         </motion.button>
@@ -234,11 +235,11 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
   )
   const memeGrid =
     memes.length === 0 ? (
-      <div className="grid place-items-center px-6 py-10 text-center text-sm text-fg-muted" style={{ width: sheet ? undefined : 4 * (memeCell + 12) }}>
+      <div className="grid place-items-center px-6 py-8 text-center text-sm text-fg-muted" style={{ width: sheet ? undefined : 4 * (memeCell + 10) }}>
         {memeStatus === 'loading' || memeStatus === 'idle' ? 'Завантажуємо меми…' : memeStatus === 'error' ? 'Не вдалося завантажити меми' : 'Мемів поки немає'}
       </div>
     ) : (
-      <div className={`grid gap-2 ${sheet ? 'grid-cols-3' : 'grid-cols-4'}`}>
+      <div className="grid grid-cols-4 gap-x-1.5 gap-y-2">
         {memes.map((m, i) => (
           <motion.button
             key={m.id}
@@ -250,16 +251,19 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
             onClick={() => pick(`meme:${m.id}`)}
             aria-label={m.caption}
             title={m.caption}
-            className="flex flex-col items-center rounded-2xl p-1 transition-colors hover:bg-haze/8 focus-visible:bg-haze/10 focus-visible:outline-none"
-            style={{ width: memeCell + 8 }}
+            className="group flex flex-col items-center gap-1 rounded-xl p-0.5 transition-colors hover:bg-haze/8 focus-visible:bg-haze/10 focus-visible:outline-none"
+            style={{ width: memeCell + 4 }}
           >
-            <MemeCard id={m.id} size={memeCell} fontSize={11} placeholder index={i} />
+            <MemeThumb id={m.id} size={memeCell} />
+            <span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-[1.15] text-fg/70 group-hover:text-fg">
+              {m.caption}
+            </span>
           </motion.button>
         ))}
       </div>
     )
   const tabs = (
-    <div role="tablist" className="relative grid grid-cols-2 rounded-2xl bg-night/30 p-1">
+    <div role="tablist" className="relative inline-grid grid-cols-2 rounded-full bg-night/30 p-0.5">
       {(
         [
           ['memes', 'Меми'],
@@ -273,12 +277,12 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
           aria-selected={tab === k}
           disabled={k === 'memes' && memesUnavailable}
           onClick={() => setTab(k)}
-          className={`relative h-9 rounded-xl px-4 text-sm font-bold transition-colors disabled:opacity-40 ${tab === k ? 'text-accent-fg' : 'text-fg-muted hover:text-fg'}`}
+          className={`relative h-7 rounded-full px-3.5 text-[13px] font-bold transition-colors disabled:opacity-40 ${tab === k ? 'text-accent-fg' : 'text-fg-muted hover:text-fg'}`}
         >
           {tab === k && (
             <motion.span
               layoutId="picker-tab"
-              className="absolute inset-0 rounded-xl bg-accent"
+              className="absolute inset-0 rounded-full bg-accent"
               transition={{ type: 'spring', stiffness: 500, damping: 36 }}
             />
           )}
@@ -288,7 +292,7 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
     </div>
   )
   const grid = (
-    <div className="no-scrollbar overflow-y-auto overscroll-contain" style={{ maxHeight: sheet ? '58dvh' : '62vh' }}>
+    <div className="no-scrollbar overflow-y-auto overscroll-contain" style={{ maxHeight: sheet ? '42dvh' : '52vh' }}>
       {tab === 'stickers' ? stickerGrid : memeGrid}
     </div>
   )
@@ -350,8 +354,8 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
               dragElastic={{ top: 0, bottom: 0.6 }}
               onDragEnd={(_, i) => (i.offset.y > 60 || i.velocity.y > 400) && setOpen(false)}
             >
-              <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-haze/20" />
-              <div className="mb-2.5 px-1">{tabs}</div>
+              <div className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-haze/20" />
+              <div className="mb-2 flex justify-center">{tabs}</div>
               <div className="flex justify-center">{grid}</div>
             </motion.div>
           )}
@@ -360,14 +364,14 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
               key="pop"
               role="dialog"
               aria-label="Стікери"
-              className="sheet fixed z-[91] w-max rounded-panel p-2.5 shadow-panel"
+              className="sheet fixed z-[91] w-max rounded-[20px] p-2 shadow-panel"
               style={{ right: anchor.right, bottom: anchor.bottom, transformOrigin: '90% 100%', maxWidth: 'calc(100vw - 24px)' }}
               initial={{ opacity: 0, y: 12, scale: 0.88 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.9 }}
               transition={{ type: 'spring', stiffness: 480, damping: 30 }}
             >
-              <div className="mb-2">{tabs}</div>
+              <div className="mb-1.5 flex justify-center">{tabs}</div>
               {grid}
             </motion.div>
           )}

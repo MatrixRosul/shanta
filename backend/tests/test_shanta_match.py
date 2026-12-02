@@ -62,13 +62,17 @@ def test_trump_from_leftover_deck():
     assert all(m.trump_card not in h for h in m.hands)
 
 
-def test_trump_when_all_cards_dealt_goes_to_last_player():
-    m = ShantaMatch(4, rng=random.Random(2))
-    _jump_to(m, 8)  # 9 cards each
-    assert m.spec.hand_size == 9
-    owner = m.trump_card_owner
-    assert owner == (m.first_seat + 3) % 4
-    assert m.trump_card in m.hands[owner]
+def test_trump_when_all_cards_dealt_is_reshuffled_and_hidden():
+    owners = set()
+    for seed in range(40):
+        m = ShantaMatch(4, rng=random.Random(seed))
+        _jump_to(m, 8)  # 9 cards each
+        assert m.spec.hand_size == 9
+        assert m.trump_card in m.hands[m.trump_card_owner]
+        assert m.trump == m.trump_card.suit or m.trump_card.code == "7S"
+        owners.add((m.trump_card_owner - m.first_seat) % 4)
+        assert "trump_card_owner_seat" not in m.view(0)
+    assert len(owners) > 1  # not always the last player any more
 
 
 def test_no_trump_mode_has_no_trump():
@@ -196,7 +200,7 @@ def test_seven_of_spades_as_trump_card_means_no_trump():
     assert v["trump"] is None and v["trump_card"] == "7S"
 
 
-def test_seven_trump_when_all_dealt_goes_to_last_player_no_trump():
+def test_seven_trump_when_all_dealt_means_no_trump():
     m = _find_seed_with_seven_trump(4, 8)  # 9 cards each, all 36 dealt
     assert m.trump is None
     assert Card.parse("7S") in m.hands[m.trump_card_owner]

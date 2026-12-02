@@ -79,7 +79,6 @@ type GameView = {
   first_seat: number               // кому першому роздали (першим замовляє і ходить)
   trump: Suit | null               // null у Безкозирці, під час замовлень у Тьомці, і коли trump_card = "7S" (роздача без козиря)
   trump_card: CardCode | null      // відкрита карта-козир (під колодою), або null
-  trump_card_owner_seat: number | null  // якщо роздано всі 36: у кого опинилась відкрита карта-козир
   turn_seat: number | null         // чий хід (замовлення або карта)
   turn_deadline: number | null     // unix ms, коли вийде час
   hand: CardCode[]                 // мої карти (відсортовані); [] якщо hand_hidden

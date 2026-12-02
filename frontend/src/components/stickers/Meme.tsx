@@ -61,3 +61,21 @@ export function MemeCard({
     </div>
   )
 }
+
+/** Picker thumbnail: just the framed image (the caption is rendered as small text by the picker). */
+export function MemeThumb({ id, size }: { id: string; size: number }) {
+  const url = useMemes((s) => s.urls[id])
+  return url ? (
+    <img
+      src={url}
+      alt=""
+      draggable={false}
+      width={size}
+      height={size}
+      className="block select-none transition-transform duration-150 group-hover:-rotate-2"
+      style={{ width: size, height: size, filter: 'drop-shadow(0 3px 6px rgb(10 10 40 / .4))' }}
+    />
+  ) : (
+    <div className="animate-pulse rounded-[18%] bg-haze/10" style={{ width: size * 0.92, height: size * 0.92, margin: size * 0.04 }} />
+  )
+}

@@ -164,6 +164,12 @@ class ShantaMatch:
         self.first_seat = (self.seat_offset + index) % self.n
         deck = full_deck()
         self.rng.shuffle(deck)
+        reveal_first = spec.mode.has_trump and spec.hand_size * self.n >= len(deck)
+        if reveal_first:
+            # All 36 cards are dealt (rules §3.4): show a card for the trump, put it back, reshuffle —
+            # nobody but its holder knows where it went.
+            revealed = deck[-1]
+            self.rng.shuffle(deck)
 
         self.hands: list[list[Card]] = [[] for _ in range(self.n)]
         dealt = spec.hand_size * self.n
@@ -177,8 +183,9 @@ class ShantaMatch:
             if dealt < len(deck):
                 self.trump_card = deck[dealt]  # next card, shown under the deck
             else:
-                self.trump_card = deck[-1]  # bottom card, shown before dealing; goes to last player
-                self.trump_card_owner = (self.first_seat + dealt - 1) % self.n
+                self.trump_card = revealed
+                # internal only (tests); never sent to clients
+                self.trump_card_owner = next(s for s, h in enumerate(self.hands) if revealed in h)
             # 7♠ as the trump card means no trump this deal (rules §3.5)
             self.trump = None if self.trump_card == SEVEN_OF_SPADES else self.trump_card.suit
 
@@ -325,7 +332,6 @@ class ShantaMatch:
             "first_seat": self.first_seat,
             "trump": self.trump.value if (self.trump and visible) else None,
             "trump_card": self.trump_card.code if (self.trump_card and visible) else None,
-            "trump_card_owner_seat": self.trump_card_owner if visible else None,
             "turn_seat": self.turn,
             "hand": [] if (seat is None or hidden) else [c.code for c in self.hands[seat]],
             "hand_hidden": hidden,
