@@ -24,8 +24,8 @@ const SUIT_ORDER: Record<Suit, number> = { S: 0, H: 1, C: 2, D: 3 }
 
 export const DEFAULT_CONFIG: MatchConfig = {
   modes: [...ALL_MODES],
-  max_deal_repeats: 'once',
-  extra_mode_deals: 1,
+  max_deal_repeats: 'per_player',
+  extra_mode_deals: 'per_player',
   dark_multiplier: 2,
   turn_seconds: 45,
 }
@@ -77,7 +77,7 @@ export class MockMatch {
         for (let i = 0; i < reps; i++) this.schedule.push({ mode: m, size: x })
         for (let s = x - 1; s >= 1; s--) this.schedule.push({ mode: m, size: s })
       } else {
-        for (let i = 0; i < cfg.extra_mode_deals; i++) this.schedule.push({ mode: m, size: x })
+        for (let i = 0, k = cfg.extra_mode_deals === 'per_player' ? n : cfg.extra_mode_deals; i < k; i++) this.schedule.push({ mode: m, size: x })
       }
     }
     this.scores = Array(n).fill(0)

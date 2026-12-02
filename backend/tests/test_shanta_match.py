@@ -22,11 +22,19 @@ ALL = list(ModeType)
 def test_schedule_four_players_default():
     sched = deal_schedule(MatchConfig(), 4)
     std = [d.hand_size for d in sched if d.mode is ModeType.STANDARD]
-    assert std == [1, 2, 3, 4, 5, 6, 7, 8, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+    assert std == [1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9, 8, 7, 6, 5, 4, 3, 2, 1]
     assert [d for d in sched if d.mode is not ModeType.STANDARD] == [
-        DealSpec(ModeType.NO_TRUMP, 9), DealSpec(ModeType.PLUS, 9),
-        DealSpec(ModeType.MINUS, 9), DealSpec(ModeType.DARK, 9),
+        *[DealSpec(ModeType.NO_TRUMP, 9)] * 4, *[DealSpec(ModeType.PLUS, 9)] * 4,
+        *[DealSpec(ModeType.MINUS, 9)] * 4, *[DealSpec(ModeType.DARK, 9)] * 4,
     ]
+
+
+def test_schedule_once_options():
+    cfg = MatchConfig.from_dict({"max_deal_repeats": "once", "extra_mode_deals": 1})
+    assert len(deal_schedule(cfg, 4)) == 17 + 4
+    assert MatchConfig.from_dict({}).to_dict()["extra_mode_deals"] == "per_player"
+    with pytest.raises(GameError):
+        MatchConfig.from_dict({"extra_mode_deals": "lots"})
 
 
 def test_schedule_peak_per_player_and_extra_deals():
@@ -199,7 +207,7 @@ def test_seven_trump_when_all_dealt_goes_to_last_player_no_trump():
 
 
 def test_view_contains_schedule_roadmap():
-    m = ShantaMatch(4, rng=random.Random(1))
+    m = ShantaMatch(4, MatchConfig.from_dict({"max_deal_repeats": "once", "extra_mode_deals": 1}), rng=random.Random(1))
     sched = m.view(0)["schedule"]
     assert len(sched) == m.view(0)["deals_total"] == 21
     assert sched[0] == {"mode": "standard", "hand_size": 1}

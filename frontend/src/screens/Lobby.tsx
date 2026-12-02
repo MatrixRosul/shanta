@@ -46,7 +46,7 @@ export function Lobby({ room }: { room: RoomState }) {
 
   return (
     <div className="felt min-h-dvh-safe px-safe">
-      <div className="mx-auto w-full max-w-5xl px-4 pb-[calc(env(safe-area-inset-bottom)+112px)] pt-[calc(env(safe-area-inset-top)+12px)] sm:px-6">
+      <div className="mx-auto w-full max-w-5xl px-4 pb-[calc(env(safe-area-inset-bottom)+140px)] pt-[calc(env(safe-area-inset-top)+12px)] sm:px-6">
         <header className="flex items-center justify-between">
           <button
             onClick={() => setLeaving(true)}
@@ -117,15 +117,16 @@ export function Lobby({ room }: { room: RoomState }) {
 
       <div className="fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-dusk via-dusk/85 to-transparent px-4 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-10">
         <div className="mx-auto max-w-md">
-          {isHost ? (
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full"
-              disabled={n < 2}
-              onClick={() => send({ type: 'start' })}
-            >
-              {n < 2 ? 'Потрібно щонайменше 2 гравці' : `Почати гру · ${n} ${n < 5 ? 'гравці' : 'гравців'}`}
+          {isHost && n < 2 ? (
+            <div className="glass flex h-14 items-center gap-3 rounded-2xl pl-4 pr-1.5">
+              <span className="min-w-0 flex-1 text-sm text-fg/80">Додай гравця або бота</span>
+              <Button variant="primary" className="shrink-0" onClick={() => send({ type: 'add_bot' })}>
+                + Бот
+              </Button>
+            </div>
+          ) : isHost ? (
+            <Button variant="primary" size="lg" className="w-full" onClick={() => send({ type: 'start' })}>
+              {`Почати гру · ${n} ${n < 5 ? 'гравці' : 'гравців'}`}
             </Button>
           ) : (
             <div className="glass flex h-14 items-center justify-center gap-3 rounded-2xl text-sm text-fg-muted">

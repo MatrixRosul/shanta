@@ -58,8 +58,10 @@ class GameError(ValueError):
 @dataclass
 class MatchConfig:
     modes: list[ModeType] = field(default_factory=lambda: list(ModeType))
-    max_deal_repeats: str = "once"  # "once" | "per_player"
-    extra_mode_deals: int = 1
+    # Defaults follow the house example «1 2 … 9 9 9 9 … 1 Б Б Б Б + + + + − − − −»:
+    # every player gets to open the peak deal and every extra mode once.
+    max_deal_repeats: str = "per_player"  # "once" | "per_player"
+    extra_mode_deals: int | str = "per_player"  # 1..12 | "per_player"
     dark_multiplier: int = 2
     turn_seconds: int = 45
 
@@ -73,14 +75,19 @@ class MatchConfig:
             raise GameError("At least one mode is required")
         if len(set(modes)) != len(modes):
             raise GameError("Modes must be unique")
-        repeats = d.get("max_deal_repeats", "once")
+        repeats = d.get("max_deal_repeats", "per_player")
         if repeats not in ("once", "per_player"):
             raise GameError("max_deal_repeats must be 'once' or 'per_player'")
-        extra = int(d.get("extra_mode_deals", 1))
+        extra = d.get("extra_mode_deals", "per_player")
+        if extra != "per_player":
+            try:
+                extra = int(extra)
+            except (TypeError, ValueError) as e:
+                raise GameError("extra_mode_deals must be 1..12 or 'per_player'") from e
         mult = int(d.get("dark_multiplier", 2))
         secs = int(d.get("turn_seconds", 45))
-        if not 1 <= extra <= 12:
-            raise GameError("extra_mode_deals must be 1..12")
+        if extra != "per_player" and not 1 <= extra <= 12:
+            raise GameError("extra_mode_deals must be 1..12 or 'per_player'")
         if not 1 <= mult <= 10:
             raise GameError("dark_multiplier must be 1..10")
         if not (secs == 0 or 5 <= secs <= 600):
@@ -116,7 +123,8 @@ def deal_schedule(config: MatchConfig, players: int) -> list[DealSpec]:
             sizes = list(range(1, x)) + [x] * peak + list(range(x - 1, 0, -1))
             out += [DealSpec(mode, s) for s in sizes]
         else:
-            out += [DealSpec(mode, x)] * config.extra_mode_deals
+            n = players if config.extra_mode_deals == "per_player" else config.extra_mode_deals
+            out += [DealSpec(mode, x)] * n
     return out
 
 

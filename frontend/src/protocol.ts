@@ -11,7 +11,8 @@ export type Phase = 'bidding' | 'playing' | 'trick_complete' | 'deal_complete' |
 export interface MatchConfig {
   modes: ModeType[]
   max_deal_repeats: 'once' | 'per_player'
-  extra_mode_deals: number
+  /** Deals in every extra mode: 1..12, or one per player. */
+  extra_mode_deals: number | 'per_player'
   dark_multiplier: number
   turn_seconds: number
 }

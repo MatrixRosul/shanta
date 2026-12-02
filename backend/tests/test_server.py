@@ -38,7 +38,7 @@ def test_full_game_vs_bots(client):
             err = ws2.receive_json()
         ws2.close()
 
-        ws.send_json({"type": "set_config", "config": {"modes": ["standard", "dark", "plus"], "turn_seconds": 0}})
+        ws.send_json({"type": "set_config", "config": {"modes": ["standard", "dark", "plus"], "turn_seconds": 0, "max_deal_repeats": "once", "extra_mode_deals": 1}})
         ws.send_json({"type": "remove_player", "player_id": friend["player_id"]})
         ws.send_json({"type": "add_bot"})
         ws.send_json({"type": "add_bot"})

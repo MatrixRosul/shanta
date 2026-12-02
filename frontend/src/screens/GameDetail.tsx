@@ -98,8 +98,11 @@ function Detail({ g }: { g: GameDetail }) {
         <div className="glass divide-y divide-line/5 rounded-panel px-4 text-sm">
           <Row a="Режими" b={<ModeIcons modes={g.modes} size={16} />} />
           <Row a="Порядок" b={g.modes.map((m) => MODES[m].label).join(' → ')} />
-          <Row a="Максимальна роздача у Стандарті" b={cfg.max_deal_repeats === 'per_player' ? 'кожному гравцю' : 'один раз'} />
-          <Row a="Роздач у режимі" b={cfg.extra_mode_deals} />
+          <Row a="Пік у Стандарті" b={cfg.max_deal_repeats === 'per_player' ? `кожен гравець (×${g.players_count})` : 'один раз'} />
+          <Row
+            a="Роздач у додаткових режимах"
+            b={cfg.extra_mode_deals === 'per_player' ? `кожен гравець (×${g.players_count})` : cfg.extra_mode_deals === 1 ? 'один раз' : cfg.extra_mode_deals}
+          />
           <Row a="Множник Тьомки" b={`×${cfg.dark_multiplier}`} />
           <Row a="Час на хід" b={cfg.turn_seconds ? `${cfg.turn_seconds} с` : 'без обмеження'} />
           <Row a="Гравців" b={g.players_count} />

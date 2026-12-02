@@ -202,9 +202,9 @@ export function GameScreen({ room }: { room: RoomState }) {
   return (
     <div className="felt fixed inset-0 flex select-none flex-col overflow-hidden px-safe" style={{ touchAction: 'none' }}>
       <Hud game={game} onMenu={() => setPanel('menu')} onScores={() => setPanel('scores')} darkMultiplier={room.config.dark_multiplier} />
-      {!sizes.landscape && game.schedule?.length > 0 && (
-        <div className="relative z-20 mx-auto w-full max-w-[720px] px-1">
-          <Roadmap schedule={game.schedule} current={game.deal_index} history={game.history} mySeat={mySeat} variant="strip" />
+      {game.schedule?.length > 0 && (
+        <div className={`relative z-20 mx-auto w-full px-1 ${sizes.landscape ? 'max-w-[520px]' : 'max-w-[720px]'}`}>
+          <Roadmap schedule={game.schedule} current={game.deal_index} history={game.history} mySeat={mySeat} variant={sizes.landscape ? 'compact' : 'strip'} />
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { GameView } from '../../protocol'
 import { haptic } from '../../lib/format'
 import { useElementSize } from '../../lib/hooks'
@@ -7,11 +7,17 @@ import { useEffect } from 'react'
 interface Props {
   game: GameView
   onBid: (v: number) => void
-  /** Reports the panel's height (0 when closed) so the table can keep seats above it. */
+  /** Reports the dock's height (0 when closed) so the table can keep seats above it. */
   onHeight?: (h: number) => void
 }
 
+/**
+ * Bid dock: a compact strip that rises from the hand instead of a big sheet over the table.
+ * One short caption line (question · running total · forbidden number) + a row of round chips
+ * that wraps to two rows on phones for long deals. The table, trick area and reactions stay visible.
+ */
 export function BidPanel({ game, onBid, onHeight }: Props) {
+  const reduce = useReducedMotion()
   const [ref, size] = useElementSize<HTMLDivElement>()
   const allowed = game.allowed_bids
   const open = game.phase === 'bidding' && allowed != null
@@ -19,62 +25,68 @@ export function BidPanel({ game, onBid, onHeight }: Props) {
   const sum = game.seats.reduce((a, s) => a + (s.bid ?? 0), 0)
   const forbidden = allowed ? options.filter((v) => !allowed.includes(v)) : []
   const h = open ? size.height : 0
-  useEffect(() => onHeight?.(h ? h + 8 : 0), [h, onHeight])
+  useEffect(() => onHeight?.(h ? h + 6 : 0), [h, onHeight])
 
   return (
     <AnimatePresence>
       {open && (
         <motion.div
           ref={ref}
-          initial={{ y: 40, opacity: 0, scale: 0.98 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 30, opacity: 0, scale: 0.98 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-          className="glass absolute inset-x-2 bottom-2 z-40 mx-auto max-w-lg rounded-panel p-3 sm:p-4"
+          role="group"
+          aria-label={game.hand_hidden ? 'Замовлення наосліп' : 'Скільки візьмеш?'}
+          initial={{ y: 24, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: 16, opacity: 0, transition: { duration: 0.16 } }}
+          transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+          className="absolute inset-x-0 bottom-1.5 z-40 mx-auto w-max max-w-[calc(100%-12px)] rounded-[22px] border border-line/10 bg-[rgb(28_31_62/0.78)] px-2 pb-2 pt-1.5 shadow-[0_14px_40px_-16px_rgb(0_0_0/0.7)] backdrop-blur-md"
         >
-          <div className="mb-2.5 flex items-baseline justify-between gap-2 px-1">
-            <div className="font-display text-lg font-extrabold text-fg">
-              {game.hand_hidden ? 'Замовляй наосліп' : 'Скільки візьмеш?'}
-            </div>
-            <div className="text-xs text-fg-muted tabular">
-              Замовлено {sum} з {game.hand_size}
-            </div>
+          <div className="mb-1.5 flex items-center justify-center gap-1.5 whitespace-nowrap px-1 text-[12px] leading-none">
+            <span className="font-bold text-fg">{game.hand_hidden ? 'Наосліп' : 'Скільки візьмеш?'}</span>
+            <span className="text-fg/30">·</span>
+            <span className="tabular text-fg-muted">
+              замовлено <b className="font-bold text-fg/85">{sum}</b> з {game.hand_size}
+            </span>
+            {forbidden.length > 0 && (
+              <>
+                <span className="text-fg/30">·</span>
+                <span className="tabular text-loss/90" title={`Ти останній: сума замовлень не може дорівнювати ${game.hand_size}`}>
+                  не {forbidden.join(', ')}
+                </span>
+              </>
+            )}
           </div>
-          <div className="flex flex-wrap justify-center gap-1.5">
-            {options.map((v) => {
+          <div className="flex max-w-[min(100%,calc(7*44px))] flex-wrap justify-center gap-1 sm:max-w-none">
+            {options.map((v, i) => {
               const ok = allowed!.includes(v)
               return (
                 <motion.button
                   key={v}
-                  whileTap={ok ? { scale: 0.9 } : undefined}
+                  initial={reduce ? false : { y: 10, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  transition={{ delay: 0.03 * i, type: 'spring', stiffness: 520, damping: 30 }}
+                  whileTap={ok ? { scale: 0.88 } : undefined}
                   disabled={!ok}
                   onClick={() => {
                     haptic(12)
                     onBid(v)
                   }}
-                  aria-label={ok ? `Замовити ${v}` : `${v} — заборонено`}
-                  className={`relative grid h-11 min-w-10 flex-1 sm:min-w-12 basis-[calc(10%-6px)] place-items-center rounded-btn text-lg font-extrabold tabular transition-colors sm:h-13 min-[400px]:h-12 ${
+                  aria-label={ok ? `Замовити ${v}` : `${v} — не можна`}
+                  className={`relative grid h-10 w-10 place-items-center rounded-full text-[17px] font-extrabold tabular transition-colors duration-150 sm:h-11 sm:w-11 ${
                     ok
-                      ? 'border border-line/10 bg-chip text-fg hover:bg-accent hover:text-accent-fg'
-                      : 'border border-line/5 text-fg/30'
+                      ? 'bg-chip text-fg ring-1 ring-line/10 hover:bg-accent hover:text-accent-fg hover:ring-accent active:bg-accent active:text-accent-fg'
+                      : 'cursor-not-allowed text-fg/25'
                   }`}
-                  style={{ maxWidth: 64 }}
                 >
                   {v}
                   {!ok && (
-                    <svg className="absolute inset-0 h-full w-full" viewBox="0 0 40 40" preserveAspectRatio="none" aria-hidden>
-                      <line x1="8" y1="32" x2="32" y2="8" stroke="var(--color-loss)" strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
+                    <svg className="absolute inset-0 h-full w-full" viewBox="0 0 40 40" aria-hidden>
+                      <line x1="12" y1="28" x2="28" y2="12" stroke="var(--color-loss)" strokeWidth="1.8" strokeLinecap="round" opacity="0.75" />
                     </svg>
                   )}
                 </motion.button>
               )
             })}
           </div>
-          {forbidden.length > 0 && (
-            <div className="mt-2 px-1 text-center text-[12px] leading-snug text-fg/50">
-              Ти останній: не можна {forbidden.join(', ')} — сума замовлень не може дорівнювати {game.hand_size}
-            </div>
-          )}
         </motion.div>
       )}
     </AnimatePresence>

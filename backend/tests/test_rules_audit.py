@@ -63,12 +63,21 @@ def test_deck_36_cards_six_to_ace_ace_highest():
 
 def test_standard_deal_sequence_four_players():
     """«1, 2, 3 … якщо 4 людини — 9 … потім 8, 7, … 1»"""
-    sizes = [d.hand_size for d in deal_schedule(MatchConfig(modes=[ModeType.STANDARD]), 4)]
+    cfg = MatchConfig(modes=[ModeType.STANDARD], max_deal_repeats="once")
+    sizes = [d.hand_size for d in deal_schedule(cfg, 4)]
     assert sizes == [1, 2, 3, 4, 5, 6, 7, 8, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 
 
+def test_default_schedule_matches_house_example():
+    """«1 2 … 9 9 9 9 … 1 Б Б Б Б + + + + − − − −» — за замовчуванням кожен гравець роздає пік і кожен режим"""
+    sched = deal_schedule(MatchConfig(), 4)
+    sym = {"no_trump": "Б", "plus": "+", "minus": "−", "dark": "Т"}
+    line = [str(d.hand_size) if d.mode is ModeType.STANDARD else sym[d.mode.value] for d in sched]
+    assert line == [*"12345678", "9", "9", "9", "9", *"87654321", *"ББББ", *"++++", *"−−−−", *"ТТТТ"]
+
+
 def test_peak_one_round_per_player_option():
-    """«роздається 9 один круг на кожного» — опція (за замовчуванням одна)"""
+    """«роздається 9 один круг на кожного» (за замовчуванням)"""
     cfg = MatchConfig(modes=[ModeType.STANDARD], max_deal_repeats="per_player")
     sizes = [d.hand_size for d in deal_schedule(cfg, 4)]
     assert sizes.count(9) == 4

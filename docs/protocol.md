@@ -63,8 +63,8 @@ type RoomState = {
 
 type MatchConfig = {
   modes: ModeType[]                // увімкнені режими по порядку; за замовч. всі 5
-  max_deal_repeats: "once" | "per_player"   // скільки разів грається роздача з X карт у Стандарті
-  extra_mode_deals: number         // роздач у кожному додатковому режимі (за замовч. 1)
+  max_deal_repeats: "once" | "per_player"   // скільки разів грається роздача з X карт у Стандарті (за замовч. "per_player")
+  extra_mode_deals: number | "per_player"  // роздач у кожному додатковому режимі: 1..12 або N гравців (за замовч. "per_player")
   dark_multiplier: number          // 2
   turn_seconds: number             // 0 = без таймера; за замовч. 45
 }
