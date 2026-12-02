@@ -108,12 +108,6 @@ export function Home() {
           </span>
         </motion.button>
 
-        {!desktop && (
-          <div className="mt-3">
-            <ActiveRoomsHero />
-          </div>
-        )}
-
         <div className="flex flex-1 flex-col justify-center py-4 lg:flex-none lg:py-8">
           <HeroFan w={desktop ? 78 : 62} />
           <Logo size={desktop ? 68 : 52} />
@@ -165,11 +159,10 @@ export function Home() {
 
         </div>
 
-        {desktop && (
-          <div className="mt-2">
-            <ActiveRoomsHero grid />
-          </div>
-        )}
+        {/* Same order on every screen: main action first, then games to resume, then history. */}
+        <div className="mt-2">
+          <ActiveRoomsHero grid={desktop} />
+        </div>
         <RecentGames games={games} />
 
         {MOCK_ENABLED && (
