@@ -40,7 +40,9 @@ function Bump({ taken, children }: { taken: number; children: ReactNode }) {
   )
 }
 
-/** "взяв X / замовив Y" pill. Pops when the bid appears, bumps when a trick is taken, tints by how the deal is going. */
+/** "X/Y" pill (taken / bid). Pops when the bid appears, bumps when a trick is taken.
+ *  Colour only carries meaning: neutral while still collecting, mint when exactly on the bid,
+ *  soft orange on overtricks. Most of the time the table stays calm and neutral. */
 export function BidBadge({ bid, taken, hasBids, size = 'sm' }: Props) {
   const md = size === 'md'
   const text = md ? 'text-[13px] h-6 px-2' : 'text-[11px] h-5 px-1.5'
@@ -48,20 +50,20 @@ export function BidBadge({ bid, taken, hasBids, size = 'sm' }: Props) {
   if (!hasBids) {
     return (
       <Bump taken={taken}>
-        <span title={full} className={`inline-flex items-center gap-1 rounded-full bg-chip font-semibold tabular text-fg/85 ring-1 ring-line/10 ${text}`}>
-          <span className="font-medium opacity-60">взяв</span> {taken}
+        <span title={full} aria-label={full} className={`inline-flex items-center rounded-full bg-chip font-semibold tabular text-fg/85 ring-1 ring-line/10 ${text}`}>
+          {taken}
         </span>
       </Bump>
     )
   }
   const tone =
     bid == null
-      ? 'ring-line/10 text-fg/50'
+      ? 'bg-chip ring-line/10 text-fg/50'
       : taken === bid
-        ? 'ring-win/50 text-win'
+        ? 'bg-win/15 ring-win/40 text-win'
         : taken > bid
-          ? 'ring-warn/50 text-warn'
-          : 'ring-accent/35 text-accent-hi'
+          ? 'bg-warn/15 ring-warn/40 text-warn'
+          : 'bg-chip ring-line/15 text-fg'
   return (
     <AnimatePresence mode="popLayout" initial={false}>
       <motion.span
@@ -73,16 +75,15 @@ export function BidBadge({ bid, taken, hasBids, size = 'sm' }: Props) {
         className="inline-flex"
       >
         {bid == null ? (
-          <span className={`inline-flex items-center rounded-full bg-chip font-semibold ring-1 ${tone} ${text}`} title="ще не замовив">
+          <span className={`inline-flex items-center rounded-full font-semibold ring-1 ${tone} ${text}`} title="ще не замовив">
             <span className="tracking-widest">···</span>
           </span>
         ) : (
           <Bump taken={taken}>
-            <span title={full} aria-label={full} className={`inline-flex items-center gap-0.5 rounded-full bg-chip font-semibold tabular ring-1 ${tone} ${text}`}>
-              <span className="mr-0.5 font-medium opacity-60">взяв</span>
+            <span title={full} aria-label={full} className={`inline-flex items-center rounded-full font-bold tabular ring-1 transition-colors duration-500 ${tone} ${text}`}>
               <span>{taken}</span>
-              <span className="opacity-45">{md ? ' / замовив ' : '/'}</span>
-              <span>{bid}</span>
+              <span className="mx-[1px] opacity-40">/</span>
+              <span className="opacity-70">{bid}</span>
             </span>
           </Bump>
         )}

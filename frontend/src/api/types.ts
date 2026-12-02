@@ -3,6 +3,7 @@ import type {
   ClientMessage,
   GameDetail,
   GamesPage,
+  Meme,
   MeResponse,
   RoomInfo,
   ServerMessage,
@@ -32,6 +33,9 @@ export interface Backend {
   updateMe(display_name: string): Promise<{ user: User }>
   myGames(limit?: number, offset?: number): Promise<GamesPage>
   game(id: string): Promise<GameDetail>
+  memes(): Promise<Meme[]>
+  /** Image bytes of a meme (`url` from `memes()`), fetched with auth. */
+  memeImage(url: string): Promise<Blob>
   /** Player name = the account's display_name (v2). */
   createRoom(): Promise<SessionResponse>
   joinRoom(code: string): Promise<SessionResponse>

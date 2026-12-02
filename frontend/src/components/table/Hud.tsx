@@ -50,7 +50,7 @@ export function Hud({ game, onMenu, onScores, darkMultiplier }: Props) {
             exit={{ opacity: 0, y: -6 }}
             className="flex items-center justify-center gap-1.5 font-display text-lg font-extrabold leading-tight text-accent sm:text-xl"
           >
-            <ModeIcon mode={game.mode} size={20} />
+            {game.mode !== 'standard' && <ModeIcon mode={game.mode} size={20} />}
             {MODE_NAME[game.mode]}
             {game.mode === 'dark' && <span className="ml-1 text-sm">×{darkMultiplier}</span>}
           </motion.div>

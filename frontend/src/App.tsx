@@ -8,6 +8,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { MOCK_ENABLED } from './api/config'
 import { getBackend } from './api'
 import { rememberNext, useAuth } from './store/auth'
+import { useMemes } from './store/memes'
 import { navigate } from './lib/router'
 import { LoginScreen } from './screens/Login'
 import { ProfileScreen } from './screens/Profile'
@@ -40,7 +41,11 @@ export function App() {
     let alive = true
     getBackend()
       .then((b) => b.me())
-      .then((r) => alive && useAuth.getState().setUser(r.user))
+      .then((r) => {
+        if (!alive) return
+        useAuth.getState().setUser(r.user)
+        void useMemes.getState().load() // private meme reactions, once per session
+      })
       .catch(() => {})
     return () => {
       alive = false

@@ -5,9 +5,13 @@ import { useGame } from '../../store/game'
 import { useViewport } from '../../lib/hooks'
 import { haptic } from '../../lib/format'
 import { Sticker, STICKERS, STICKER_BY_ID } from '../stickers'
+import { MemeCard } from '../stickers/Meme'
+import { isMeme, memeId, useMemes } from '../../store/memes'
 import type { Point } from './geometry'
 
 const LIFE = 2.6 // seconds a received sticker stays on screen
+const MEME_LIFE = 3.2 // memes have a caption to read
+const TAB_KEY = 'shanta:picker-tab'
 const COOLDOWN = 900 // ms (server drops anything faster than 0.8 s)
 
 /** Received stickers: pop near the sender's seat, idle-wiggle, then float up and fade. */
@@ -26,6 +30,8 @@ export function ReactionLayer({
   const reduce = useReducedMotion()
   const ref = useRef<HTMLDivElement>(null)
   const size = compact ? 84 : 104
+  const memeSize = compact ? 100 : 120
+  const memes = useMemes((s) => s.list)
   const W = ref.current?.clientWidth ?? 0
   const H = ref.current?.clientHeight ?? 0
 
@@ -42,9 +48,15 @@ export function ReactionLayer({
     <div ref={ref} className="pointer-events-none absolute inset-0 z-50 overflow-visible">
       <AnimatePresence>
         {reactions.map((r) => {
-          const def = STICKER_BY_ID[r.sticker]
           const p = posOf(r.playerId)
-          if (!p || !def) return null
+          if (!p) return null
+          if (isMeme(r.sticker)) {
+            const id = memeId(r.sticker)
+            if (!memes.some((m) => m.id === id)) return null // unknown / not loaded list → ignore
+            return <MemePop key={r.id} r={r} p={p} center={center} W={W} H={H} size={memeSize} k={slot.get(r.id) ?? 0} memeId={id} onDone={() => drop(r.id)} compact={compact} />
+          }
+          const def = STICKER_BY_ID[r.sticker]
+          if (!def) return null
           const k = slot.get(r.id) ?? 0
           const ox = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2) * size * 0.42
           const oy = -k * size * 0.12
@@ -89,6 +101,59 @@ export function ReactionLayer({
   )
 }
 
+function MemePop({
+  r,
+  p,
+  center,
+  W,
+  H,
+  size,
+  k,
+  memeId: id,
+  onDone,
+  compact,
+}: {
+  r: { id: number }
+  p: Point
+  center: Point
+  W: number
+  H: number
+  size: number
+  k: number
+  memeId: string
+  onDone: () => void
+  compact: boolean
+}) {
+  const boxH = size + 30 // image + caption ribbon
+  const ox = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2) * size * 0.45
+  const dx = center.x - p.x
+  const dy = center.y - p.y
+  const len = Math.hypot(dx, dy) || 1
+  const away = size * 0.62 + 22
+  let x = p.x + (dx / len) * away + ox
+  let y = p.y + (dy / len) * away - k * size * 0.1
+  if (W > 0) x = Math.max(size / 2 + 6, Math.min(W - size / 2 - 6, x))
+  if (H > 0) y = Math.max(boxH / 2 + 4, Math.min(H - boxH / 2 + size * 0.25, y))
+  const tilt = ((r.id * 41) % 10) - 5
+  return (
+    <motion.div
+      className="absolute"
+      style={{ left: x - size / 2, top: y - boxH / 2, width: size, zIndex: 1000 + r.id }}
+      initial={{ scale: 0.3, opacity: 0, y: 18, rotate: tilt - 14 }}
+      animate={{
+        scale: [0.3, 1.12, 0.95, 1.02, 1, 1, 0.9],
+        opacity: [0, 1, 1, 1, 1, 1, 0],
+        y: [18, -6, 2, 0, 0, -6, -60],
+        rotate: [tilt - 14, tilt + 5, tilt - 2, tilt, tilt, tilt, tilt + 2],
+      }}
+      transition={{ duration: MEME_LIFE, times: [0, 0.08, 0.14, 0.19, 0.23, 0.8, 1], ease: 'easeOut' }}
+      onAnimationComplete={onDone}
+    >
+      <MemeCard id={id} size={size} fontSize={compact ? 12 : 13.5} />
+    </motion.div>
+  )
+}
+
 /** Reaction button + sticker picker (bottom sheet on phones, popover on desktop). */
 export function ReactionBar({ onReact }: { onReact: (sticker: string) => void }) {
   const [open, setOpen] = useState(false)
@@ -98,6 +163,24 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
   const vp = useViewport()
   const sheet = vp.w < 640
   const [anchor, setAnchor] = useState<{ right: number; bottom: number } | null>(null)
+  const memes = useMemes((s) => s.list)
+  const memeStatus = useMemes((s) => s.status)
+  // Memes are the main reactions: a fresh session always opens on them; an explicit switch to Стікери is
+  // remembered for this session only.
+  const [picked, setPicked] = useState<'stickers' | 'memes'>(() => (sessionStorage.getItem(TAB_KEY) === 'stickers' ? 'stickers' : 'memes'))
+  const memesUnavailable = memeStatus === 'error' || (memeStatus === 'ready' && memes.length === 0)
+  const tab = picked === 'memes' && memesUnavailable ? 'stickers' : picked
+  const setTab = (t: 'stickers' | 'memes') => {
+    setPicked(t)
+    try {
+      sessionStorage.setItem(TAB_KEY, t)
+    } catch {
+      /* ignore */
+    }
+  }
+  useEffect(() => {
+    if (open) void useMemes.getState().load() // retry if the first load failed
+  }, [open])
 
   useEffect(() => {
     if (!coolUntil) return
@@ -127,7 +210,8 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
   }
 
   const cell = sheet ? Math.min(76, Math.floor((vp.w - 24 - 3 * 6 - 16) / 4)) : 76
-  const grid = (
+  const memeCell = sheet ? Math.min(118, Math.floor((vp.w - 24 - 2 * 8 - 24) / 3)) : 108
+  const stickerGrid = (
     <div className="grid grid-cols-4 gap-1.5">
       {STICKERS.map((s, i) => (
         <motion.button
@@ -146,6 +230,66 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
           <Sticker id={s.id} size={cell} />
         </motion.button>
       ))}
+    </div>
+  )
+  const memeGrid =
+    memes.length === 0 ? (
+      <div className="grid place-items-center px-6 py-10 text-center text-sm text-fg-muted" style={{ width: sheet ? undefined : 4 * (memeCell + 12) }}>
+        {memeStatus === 'loading' || memeStatus === 'idle' ? 'Завантажуємо меми…' : memeStatus === 'error' ? 'Не вдалося завантажити меми' : 'Мемів поки немає'}
+      </div>
+    ) : (
+      <div className={`grid gap-2 ${sheet ? 'grid-cols-3' : 'grid-cols-4'}`}>
+        {memes.map((m, i) => (
+          <motion.button
+            key={m.id}
+            initial={{ opacity: 0, scale: 0.7, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 480, damping: 26, delay: 0.02 * i }}
+            whileHover={{ scale: 1.05, rotate: -2 }}
+            whileTap={{ scale: 0.9 }}
+            onClick={() => pick(`meme:${m.id}`)}
+            aria-label={m.caption}
+            title={m.caption}
+            className="flex flex-col items-center rounded-2xl p-1 transition-colors hover:bg-haze/8 focus-visible:bg-haze/10 focus-visible:outline-none"
+            style={{ width: memeCell + 8 }}
+          >
+            <MemeCard id={m.id} size={memeCell} fontSize={11} placeholder index={i} />
+          </motion.button>
+        ))}
+      </div>
+    )
+  const tabs = (
+    <div role="tablist" className="relative grid grid-cols-2 rounded-2xl bg-night/30 p-1">
+      {(
+        [
+          ['memes', 'Меми'],
+          ['stickers', 'Стікери'],
+        ] as const
+      ).map(([k, label]) => (
+        <button
+          key={k}
+          type="button"
+          role="tab"
+          aria-selected={tab === k}
+          disabled={k === 'memes' && memesUnavailable}
+          onClick={() => setTab(k)}
+          className={`relative h-9 rounded-xl px-4 text-sm font-bold transition-colors disabled:opacity-40 ${tab === k ? 'text-accent-fg' : 'text-fg-muted hover:text-fg'}`}
+        >
+          {tab === k && (
+            <motion.span
+              layoutId="picker-tab"
+              className="absolute inset-0 rounded-xl bg-accent"
+              transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+            />
+          )}
+          <span className="relative">{label}</span>
+        </button>
+      ))}
+    </div>
+  )
+  const grid = (
+    <div className="no-scrollbar overflow-y-auto overscroll-contain" style={{ maxHeight: sheet ? '58dvh' : '62vh' }}>
+      {tab === 'stickers' ? stickerGrid : memeGrid}
     </div>
   )
 
@@ -207,10 +351,7 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
               onDragEnd={(_, i) => (i.offset.y > 60 || i.velocity.y > 400) && setOpen(false)}
             >
               <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-haze/20" />
-              <div className="mb-1.5 flex items-baseline justify-between px-1">
-                <div className="font-display text-base font-extrabold text-fg">Стікери</div>
-                <div className="text-xs text-fg-muted">Шантик передає привіт</div>
-              </div>
+              <div className="mb-2.5 px-1">{tabs}</div>
               <div className="flex justify-center">{grid}</div>
             </motion.div>
           )}
@@ -226,7 +367,7 @@ export function ReactionBar({ onReact }: { onReact: (sticker: string) => void })
               exit={{ opacity: 0, y: 12, scale: 0.9 }}
               transition={{ type: 'spring', stiffness: 480, damping: 30 }}
             >
-              <div className="mb-1 px-1.5 font-display text-sm font-extrabold text-fg-muted">Стікери</div>
+              <div className="mb-2">{tabs}</div>
               {grid}
             </motion.div>
           )}

@@ -168,6 +168,13 @@ export interface GameDetail extends GameSummary {
   history: HistoryEntry[]
 }
 
+export interface Meme {
+  id: string
+  caption: string
+  /** `/api/memes/{id}.webp` — needs the Bearer header, so load it with fetch → blob URL. */
+  url: string
+}
+
 export interface GamesPage {
   items: GameSummary[]
   total: number

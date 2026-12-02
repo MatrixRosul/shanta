@@ -112,3 +112,10 @@ All colours, radii and shadows are tokens in `src/index.css` (`@theme`): `dusk`/
 `card*`/`court-*`/`back-*`, `suit-*`, `win`/`loss`/`warn`, `ava-1..6` + `ava-fg`, `shade` (shadow tint),
 `--radius-panel`, `--radius-btn`, `--shadow-*`. Components use them via Tailwind classes (`bg-chip`,
 `text-fg/60`, `border-line/10`…) or `src/lib/theme.ts` helpers in inline styles. Change the theme in one place.
+
+## Меми (private reactions)
+
+- Main reactions in the picker: tab «Меми» first and opened by default; an explicit switch to «Стікери» is remembered for the session only (`sessionStorage["shanta:picker-tab"]`). If memes can't load, the picker falls back to «Стікери».
+- `store/memes.ts` fetches `GET /api/memes` once per session after login, then each image via `fetch` + Bearer → blob → object URL (3 at a time). URLs live in memory only and are revoked when the auth token changes (logout / 401). Images never go to localStorage or the bundle; ids are never hardcoded.
+- Reaction payload: `meme:<id>`. At the table (`MemePop` in `components/table/Reactions.tsx`) a meme pops near the sender's seat (~120px desktop / ~100px phone), caption ribbon below (2 lines max), ~3.2 s. If the image hasn't loaded yet the caption ribbon shows alone; unknown ids are ignored.
+- Mock mode (`mock/memes.ts`): 3 generated SVG placeholders (no photos); bots sometimes react with them.

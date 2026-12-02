@@ -2,6 +2,7 @@ import type {
   AuthResponse,
   GameDetail,
   GamesPage,
+  Meme,
   MeResponse,
   RoomInfo,
   SessionResponse,
@@ -68,6 +69,20 @@ export const rest = {
     request<{ user: User }>('/api/me', { method: 'PATCH', body: JSON.stringify({ display_name }) }),
   myGames: (limit = 20, offset = 0) => request<GamesPage>(`/api/me/games?limit=${limit}&offset=${offset}`),
   game: (id: string) => request<GameDetail>(`/api/games/${encodeURIComponent(id)}`),
+
+  memes: () => request<Meme[]>('/api/memes'),
+  async memeImage(url: string): Promise<Blob> {
+    const token = authToken()
+    let res: Response
+    try {
+      res = await fetch(API_BASE + url, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+    } catch {
+      throw new ApiError(0, 'Немає зв’язку з сервером')
+    }
+    if (res.status === 401) useAuth.getState().expire()
+    if (!res.ok) throw new ApiError(res.status, defaultMessage(res.status))
+    return res.blob()
+  },
 
   createRoom: () => post<SessionResponse>('/api/rooms'),
   joinRoom: (code: string) => post<SessionResponse>(`/api/rooms/${encodeURIComponent(code)}/join`),

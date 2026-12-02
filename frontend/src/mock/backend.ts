@@ -8,6 +8,7 @@ import { ApiError } from '../api/types'
 import type { ClientMessage, MatchConfig, PlayerInfo, RoomInfo, SessionResponse } from '../protocol'
 import { DEFAULT_CONFIG, MockMatch, roomState, sortHand } from './engine'
 import { STICKERS } from '../components/stickers'
+import { mockMemeIds, mockMemes } from './memes'
 import { accounts, currentUser, placesOf, saveGame, type StoredGame } from './accounts'
 import type { User } from '../protocol'
 
@@ -112,7 +113,7 @@ class MockRoom {
       }
       if (m.turn != null && Math.random() < 0.06) {
         const bot = this.players.filter((p) => p.is_bot)[Math.floor(Math.random() * this.players.length)]
-        if (bot) this.later(rand(300, 900), () => this.reaction(bot.id, STICKERS[Math.floor(Math.random() * STICKERS.length)].id))
+        if (bot) this.later(rand(300, 900), () => this.reaction(bot.id, Math.random() < 0.25 ? `meme:${mockMemeIds[Math.floor(Math.random() * mockMemeIds.length)]}` : STICKERS[Math.floor(Math.random() * STICKERS.length)].id))
       }
     }
     this.broadcast()
@@ -120,7 +121,8 @@ class MockRoom {
 
   lastReaction = new Map<string, number>()
   reaction(pid: string, sticker: string) {
-    if (!STICKERS.some((s) => s.id === sticker)) return this.error('Невідомий стікер')
+    const known = STICKERS.some((s) => s.id === sticker) || (sticker.startsWith('meme:') && mockMemeIds.includes(sticker.slice(5)))
+    if (!known) return this.error('Невідомий стікер')
     const now = Date.now()
     if (now - (this.lastReaction.get(pid) ?? 0) < 800) return // server cooldown: spam silently dropped
     this.lastReaction.set(pid, now)
@@ -303,6 +305,8 @@ export const mockBackend: Backend = {
   updateMe: accounts.updateMe,
   myGames: accounts.myGames,
   game: accounts.game,
+  memes: mockMemes.memes,
+  memeImage: mockMemes.memeImage,
 
   async createRoom(): Promise<SessionResponse> {
     const user = await authed()
