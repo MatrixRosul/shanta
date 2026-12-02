@@ -18,6 +18,7 @@ import { Roadmap } from '../components/Roadmap'
 import { TakenPile } from '../components/table/TakenPile'
 import { Hud } from '../components/table/Hud'
 import { BidPanel } from '../components/table/BidPanel'
+import { FeltLogo } from '../components/table/FeltLogo'
 import { SevenSheet } from '../components/table/SevenSheet'
 import { DealResults } from '../components/table/DealResults'
 import { ReactionBar, ReactionLayer } from '../components/table/Reactions'
@@ -227,6 +228,7 @@ export function GameScreen({ room }: { room: RoomState }) {
                 height: geo.H - 20,
               }}
             />
+            <FeltLogo x={geo.center.x} y={geo.center.y + geo.ry * 0.52} width={Math.min(geo.W - 20, geo.rx * 2.04)} />
             <div
               className="absolute"
               style={{
