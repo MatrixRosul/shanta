@@ -16,6 +16,7 @@ import { DeckTrump } from '../components/table/DeckTrump'
 import { DealAnimation, dealDuration, makeDealPlan } from '../components/table/DealAnimation'
 import { Roadmap } from '../components/Roadmap'
 import { TakenPile } from '../components/table/TakenPile'
+import { LastTrickPeek } from '../components/table/LastTrick'
 import { Hud } from '../components/table/Hud'
 import { BidPanel } from '../components/table/BidPanel'
 import { FeltLogo } from '../components/table/FeltLogo'
@@ -190,7 +191,20 @@ export function GameScreen({ room }: { room: RoomState }) {
             <span className="tabular">· {fmtScore(me?.score ?? 0)} оч.</span>
           </div>
         </div>
-        {me && !sizes.landscape && <TakenPile inline count={me.taken} w={sizes.compact ? 15 : 18} side="right" seed={room.me} />}
+        {me && !sizes.landscape && (
+          <LastTrickPeek
+            trick={game.my_last_trick}
+            disabled={game.phase === 'trick_complete'}
+            mySeat={mySeat}
+            cardW={Math.round((sizes.trickW * 0.7) / (sizes.desktop ? sizes.ui : 1))}
+            who={(seat) => {
+              const p = playerBySeat(seat)
+              return { id: p?.user_id ?? p?.id ?? String(seat), name: p?.name ?? '—', bot: p?.is_bot }
+            }}
+          >
+            <TakenPile inline count={me.taken} w={sizes.compact ? 15 : 18} side="right" seed={room.me} />
+          </LastTrickPeek>
+        )}
         {!sizes.landscape && reactionBtn}
       </div>
   )

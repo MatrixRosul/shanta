@@ -82,6 +82,8 @@ export interface GameView {
   hand_hidden: boolean
   seats: SeatView[]
   trick: TrickEntry[]
+  /** Only for the viewer: their own most recent taken trick in this deal (rules §6.1.6); reset every deal. */
+  my_last_trick?: TrickEntry[] | null
   trick_winner_seat: number | null
   allowed_bids: number[] | null
   legal_plays: LegalPlay[] | null

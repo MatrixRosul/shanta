@@ -61,6 +61,8 @@ export class MockMatch {
   deadline: number | null = null
   trick: Play[] = []
   trickWinner: number | null = null
+  /** seat → that seat's most recent taken trick in the current deal (§6.1.6). */
+  lastTaken = new Map<number, Play[]>()
   history: HistoryEntry[] = []
   winners: number[] | null = null
   revealed = true
@@ -111,6 +113,7 @@ export class MockMatch {
     this.taken = Array(this.n).fill(0)
     this.trick = []
     this.trickWinner = null
+    this.lastTaken = new Map()
     this.revealed = mode !== 'dark'
     this.phase = mode === 'plus' || mode === 'minus' ? 'playing' : 'bidding'
     this.turn = firstSeat
@@ -213,6 +216,7 @@ export class MockMatch {
   advance() {
     if (this.phase === 'trick_complete') {
       const w = this.trickWinner!
+      this.lastTaken.set(w, this.trick)
       this.trick = []
       this.trickWinner = null
       if (this.hands.every((h) => h.length === 0)) this.finishDeal()
@@ -282,6 +286,7 @@ export class MockMatch {
         score: this.scores[p.seat],
       })),
       trick: this.trick,
+      my_last_trick: this.lastTaken.get(seat) ?? null,
       trick_winner_seat: this.trickWinner,
       allowed_bids: this.allowedBids(seat),
       legal_plays: this.legalPlays(seat),
