@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import asyncio
 import hashlib
 import re
@@ -114,6 +116,14 @@ async def _issue_token(session: AsyncSession, user: User) -> str:
 def client_ip(request: Request) -> str:
     # With uvicorn --proxy-headers this is X-Forwarded-For, but ONLY from proxies listed in
     # FORWARDED_ALLOW_IPS (see Dockerfile); otherwise the direct peer address.
+    # Platforms whose router APPENDS the real client IP to X-Forwarded-For (Heroku: 1 hop)
+    # set TRUSTED_PROXY_HOPS; we then take that entry counted from the right, which a client
+    # cannot forge (anything it sends ends up further left).
+    hops = int(os.getenv("TRUSTED_PROXY_HOPS", "0") or 0)
+    if hops > 0:
+        chain = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+        if len(chain) >= hops:
+            return chain[-hops]
     return request.client.host if request.client else "?"
 
 

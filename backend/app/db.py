@@ -97,16 +97,47 @@ _sessionmaker: async_sessionmaker[AsyncSession] | None = None
 
 
 def database_url() -> str:
-    url = os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./shanta.db")
+    return _normalize_url(os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./shanta.db"))[0]
+
+
+def _normalize_url(url: str) -> tuple[str, dict]:
+    """Turn a platform Postgres URL (Heroku/Neon/Supabase) into an asyncpg URL + connect_args.
+
+    asyncpg does not understand libpq query params like ``sslmode``/``channel_binding``,
+    so they are stripped and translated into ``connect_args``.
+    """
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
     for prefix in ("postgres://", "postgresql://"):
         if url.startswith(prefix):
-            return "postgresql+asyncpg://" + url[len(prefix):]
-    return url
+            url = "postgresql+asyncpg://" + url[len(prefix):]
+    if not url.startswith("postgresql+asyncpg://"):
+        return url, {}
+    parts = urlsplit(url)
+    params = dict(parse_qsl(parts.query))
+    sslmode = params.pop("sslmode", None)
+    params.pop("channel_binding", None)
+    host = parts.hostname or ""
+    local = host in ("localhost", "127.0.0.1", "::1", "") or host.endswith(".local")
+    connect_args: dict = {}
+    if sslmode != "disable" and not local:
+        import ssl
+
+        ctx = ssl.create_default_context()
+        if sslmode not in ("verify-ca", "verify-full"):
+            # Heroku Postgres uses certificates that don't verify against public CAs.
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+        connect_args["ssl"] = ctx
+    if parts.port == 6543 or "pooler" in host or params.pop("pgbouncer", None):
+        connect_args["statement_cache_size"] = 0  # transaction poolers break prepared statements
+    return urlunsplit(parts._replace(query=urlencode(params))), connect_args
 
 
 async def init_db(url: str | None = None) -> None:
     global _engine, _sessionmaker
-    _engine = create_async_engine(url or database_url(), pool_pre_ping=True)
+    final, connect_args = _normalize_url(url or os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./shanta.db"))
+    _engine = create_async_engine(final, pool_pre_ping=True, connect_args=connect_args)
     _sessionmaker = async_sessionmaker(_engine, expire_on_commit=False)
     async with _engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
