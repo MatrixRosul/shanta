@@ -3,7 +3,7 @@
 import { AUTH_TOKEN_KEY } from '../api/config'
 import { ApiError } from '../api/types'
 import { useAuth } from '../store/auth'
-import type { AuthResponse, GameDetail, GamePlayer, GameSummary, MeResponse, Stats, User } from '../protocol'
+import type { AuthResponse, GameDetail, GameId, GamePlayer, GameSummary, MeResponse, Stats, User } from '../protocol'
 
 interface StoredUser extends User {
   password: string
@@ -58,6 +58,7 @@ export function placesOf(scores: number[]): number[] {
 }
 
 function view(g: StoredGame, userId: string): GameDetail {
+  g = { ...g, game_id: g.game_id ?? 'shanta' } // stored before v3
   const mine = g.players.find((p) => p.user_id === userId)
   if (!mine) throw new ApiError(403, 'Ти не грав у цій партії')
   return {
@@ -80,8 +81,9 @@ export function saveGame(g: StoredGame) {
   save(K_GAMES, all)
 }
 
-function stats(userId: string): Stats {
+function stats(userId: string, gameId?: GameId): Stats {
   const mine = load<StoredGame[]>(K_GAMES, [])
+    .filter((g) => !gameId || (g.game_id ?? 'shanta') === gameId)
     .map((g) => g.players.find((p) => p.user_id === userId))
     .filter((p): p is NonNullable<typeof p> => !!p)
   if (!mine.length) return { games_played: 0, wins: 0, best_score: null, avg_score: null, avg_place: null }
@@ -136,7 +138,9 @@ export const accounts = {
   async me(): Promise<MeResponse> {
     await delay()
     const user = currentUser()
-    return { user, stats: stats(user.id) }
+    const mine = load<StoredGame[]>(K_GAMES, []).filter((g) => g.players.some((p) => p.user_id === user.id))
+    const ids = [...new Set(mine.map((g) => g.game_id ?? 'shanta'))]
+    return { user, stats: stats(user.id), stats_by_game: Object.fromEntries(ids.map((id) => [id, stats(user.id, id)])) }
   },
   async updateMe(display_name: string): Promise<{ user: User }> {
     await delay()
@@ -147,11 +151,12 @@ export const accounts = {
     save(K_USERS, users)
     return { user: { ...me, display_name: n } }
   },
-  async myGames(limit = 20, offset = 0) {
+  async myGames(limit = 20, offset = 0, gameId?: GameId) {
     await delay()
     const me = currentUser()
     const mine = load<StoredGame[]>(K_GAMES, [])
       .filter((g) => g.players.some((p) => p.user_id === me.id))
+      .filter((g) => !gameId || (g.game_id ?? 'shanta') === gameId)
       .sort((a, b) => b.finished_at.localeCompare(a.finished_at))
     return { items: mine.slice(offset, offset + limit).map((g) => summary(view(g, me.id))), total: mine.length }
   },

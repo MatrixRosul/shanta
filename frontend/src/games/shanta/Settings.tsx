@@ -1,11 +1,12 @@
 import { AnimatePresence, LayoutGroup, motion, Reorder, useDragControls, useReducedMotion } from 'motion/react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ALL_MODES, type MatchConfig, type ModeType } from '../../protocol'
-import { MODE_NAME } from '../../lib/cards'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ALL_MODES, type MatchConfig, type ModeType } from './protocol'
+import { MODE_NAME } from './cards'
 import { plural } from '../../lib/format'
-import { dealSchedule, extraDeals, maxHand, type DealSpec } from '../../lib/schedule'
-import { MODES, ModeIcon } from '../modes'
-import { Roadmap } from '../Roadmap'
+import { dealSchedule, extraDeals, handCap, maxHand, type DealSpec } from './schedule'
+import { MODES, ModeIcon } from './modes'
+import { Roadmap } from './Roadmap'
+import { Segmented } from '../../components/ui/Segmented'
 
 const deals = (n: number) => `${n} ${plural(n, 'роздача', 'роздачі', 'роздач')}`
 
@@ -97,7 +98,9 @@ export function MatchSettings({ config, editable, players, wide, onChange }: Pro
   const n = players >= 2 ? players : whatIf
   const N = Math.max(2, players >= 2 ? players : whatIf)
   const schedule = dealSchedule({ ...config, modes: order }, n)
-  const x = maxHand(n)
+  const full = maxHand(n)
+  const x = handCap(config, n)
+  const capped = x < full
 
   const meta = (m: ModeType) => {
     if (m === 'standard') {
@@ -205,6 +208,33 @@ export function MatchSettings({ config, editable, players, wide, onChange }: Pro
       {/* ---- deals ---- */}
       <Section title="Роздачі">
         <div className="space-y-4">
+          <Field label="Максимум карт" hint={capped ? `пік — ${x} з ${full} можливих` : `усі, що діляться порівну: ${full}`}>
+            <Segmented
+              editable={editable}
+              value={capped ? 'custom' : 'all'}
+              onChange={(v) => set({ max_cards: v === 'all' ? null : Math.max(1, Math.min(full - 1, x === full ? full - 1 : x)) })}
+              options={[
+                { value: 'all', label: `Усі · ${full}` },
+                { value: 'custom', label: 'Менше…' },
+              ]}
+            />
+            <AnimatePresence initial={false}>
+              {capped && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: reduce ? 0 : 0.22 }}
+                  className="overflow-hidden"
+                >
+                  <div className="flex items-center justify-between gap-3 pt-2">
+                    <span className="text-sm text-fg-muted">Карт на піку</span>
+                    <Stepper editable={editable} value={x} min={1} max={full} onChange={(v) => set({ max_cards: v >= full ? null : v })} />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </Field>
           {config.modes.includes('standard') && (
             <Field label="Пік у Стандарті" hint={`роздача з ${x} карт`}>
               <Segmented
@@ -429,43 +459,6 @@ function ModeRow({
       </div>
       {editable && <Toggle on onClick={onToggle} locked={locked} label={`Вимкнути ${MODE_NAME[mode]}`} />}
     </Reorder.Item>
-  )
-}
-
-function Segmented<T extends string | number>({
-  value,
-  options,
-  onChange,
-  editable,
-}: {
-  value: T
-  options: { value: T; label: string }[]
-  onChange: (v: T) => void
-  editable: boolean
-}) {
-  const id = useId()
-  return (
-    <div className="flex rounded-2xl border border-line/10 bg-night/25 p-1" role="radiogroup">
-      {options.map((o) => {
-        const active = o.value === value
-        return (
-          <button
-            key={String(o.value)}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            disabled={!editable}
-            onClick={() => onChange(o.value)}
-            className={`relative h-10 min-w-0 flex-1 whitespace-nowrap rounded-xl px-1.5 text-[13px] font-semibold tabular transition-colors lg:cursor-pointer lg:text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
-              active ? 'text-accent-fg' : 'text-fg-muted enabled:hover:text-fg'
-            }`}
-          >
-            {active && <motion.span layoutId={id} className="absolute inset-0 rounded-xl bg-accent shadow" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
-            <span className="relative">{o.label}</span>
-          </button>
-        )
-      })}
-    </div>
   )
 }
 

@@ -3,11 +3,11 @@
 // into a small glass panel. Auto-closes after ~3 s, on any tap, or Esc.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { sevenLabel } from '../../lib/cards'
-import type { TrickEntry } from '../../protocol'
-import { PlayingCard } from '../cards/PlayingCard'
-import { SuitIcon } from '../cards/SuitIcon'
-import { Avatar } from '../ui/Avatar'
+import { sevenLabel } from '../cards'
+import type { TrickEntry } from '../protocol'
+import { PlayingCard } from '../../../components/cards/PlayingCard'
+import { SuitIcon } from '../../../components/cards/SuitIcon'
+import { Avatar } from '../../../components/ui/Avatar'
 
 const OPEN_MS = 3200
 

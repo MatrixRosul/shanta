@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { alpha, CARD_RADIUS, shadow } from '../../lib/theme'
-import type { CardCode, ModeType } from '../../protocol'
-import { CardBack } from '../cards/CardBack'
-import { PlayingCard } from '../cards/PlayingCard'
+import { alpha, CARD_RADIUS, shadow } from '../../../lib/theme'
+import type { CardCode } from '../../../protocol'
+import type { ModeType } from '../protocol'
+import { CardBack } from '../../../components/cards/CardBack'
+import { PlayingCard } from '../../../components/cards/PlayingCard'
 
 interface Props {
   w: number

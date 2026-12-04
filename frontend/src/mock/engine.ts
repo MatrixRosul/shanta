@@ -1,20 +1,8 @@
 // DEV-ONLY: a small in-browser Shanta engine used by `?mock=1`. Not shipped in production builds.
 // Implements enough of docs/rules/shanta.md to play full games against bots.
-import type {
-  CardCode,
-  GameView,
-  HistoryEntry,
-  LegalPlay,
-  MatchConfig,
-  ModeType,
-  Phase,
-  PlayerInfo,
-  RoomState,
-  SevenMode,
-  Suit,
-  TrickEntry,
-} from '../protocol'
-import { ALL_MODES } from '../protocol'
+import type { CardCode, PlayerInfo, RoomState, Suit } from '../protocol'
+import type { GameView, HistoryEntry, LegalPlay, MatchConfig, ModeType, Phase, SevenMode, ShantaRoom, TrickEntry } from '../games/shanta/protocol'
+import { ALL_MODES } from '../games/shanta/protocol'
 
 const RANKS = ['6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']
 const SUITS: Suit[] = ['H', 'D', 'C', 'S']
@@ -70,7 +58,7 @@ export class MockMatch {
   constructor(n: number, cfg: MatchConfig) {
     this.n = n
     this.cfg = cfg
-    const x = Math.floor(36 / n)
+    const x = cfg.max_cards ? Math.min(Math.floor(36 / n), cfg.max_cards) : Math.floor(36 / n)
     for (const m of cfg.modes) {
       if (m === 'standard') {
         for (let s = 1; s < x; s++) this.schedule.push({ mode: m, size: s })
@@ -304,7 +292,7 @@ export function roomState(
   config: MatchConfig,
   players: PlayerInfo[],
   match: MockMatch | null,
-): RoomState {
+): ShantaRoom {
   const seat = players.find((p) => p.id === me)?.seat ?? 0
-  return { code, me, host_id: hostId, status, config, players, game: match ? match.view(seat, players) : null }
+  return { code, game_id: 'shanta', me, host_id: hostId, status, config, players, game: match ? match.view(seat, players) : null }
 }

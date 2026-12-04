@@ -18,7 +18,8 @@ from app import auth, history, memes, rooms
 from app.auth import CurrentUser
 from app.db import close_db, init_db
 from app.rooms import RoomManager
-from games.shanta.match import GameError
+from games.base import GameError
+from games.registry import DEFAULT_GAME, catalog, get_game
 
 log = logging.getLogger("shanta.main")
 manager = RoomManager()
@@ -76,6 +77,11 @@ class SessionOut(BaseModel):
     code: str
     player_id: str
     token: str
+    game_id: str
+
+
+class CreateRoomIn(BaseModel):
+    game_id: str | None = None
 
 
 @app.get("/api/health")
@@ -83,8 +89,18 @@ async def health() -> dict:
     return {"ok": True, "rooms": len(manager.rooms)}
 
 
+@app.get("/api/catalog")
+async def game_catalog() -> list[dict]:
+    return catalog()
+
+
 @app.post("/api/rooms")
-async def create_room(user: CurrentUser) -> SessionOut:
+async def create_room(user: CurrentUser, body: CreateRoomIn | None = None) -> SessionOut:
+    game = get_game((body.game_id if body else None) or DEFAULT_GAME)
+    if game is None:
+        raise HTTPException(404, "Гру не знайдено")
+    if not game.available:
+        raise HTTPException(409, "Ця гра ще недоступна")
     hosted = sum(
         1
         for r in manager.rooms.values()
@@ -92,10 +108,10 @@ async def create_room(user: CurrentUser) -> SessionOut:
     )
     if hosted >= MAX_HOSTED_ROOMS:
         raise HTTPException(429, f"Забагато відкритих кімнат (максимум {MAX_HOSTED_ROOMS}). Заверши або покинь старі")
-    room = manager.create()
+    room = manager.create(game)
     async with room.lock:
         p = room.add_player(user.display_name, user_id=user.id)
-    return SessionOut(code=room.code, player_id=p.id, token=p.token)
+    return SessionOut(code=room.code, player_id=p.id, token=p.token, game_id=game.id)
 
 
 @app.get("/api/me/rooms")
@@ -110,10 +126,11 @@ async def my_rooms(user: CurrentUser) -> list[dict]:
         humans = [p for p in room.players if not p.is_bot]
         out.append({
             "code": room.code,
+            "game_id": room.game.id,
             "status": room.status,
             "players": [{"name": p.name, "is_bot": p.is_bot, "user_id": p.user_id, "connected": p.connected} for p in room.players],
             "online": sum(1 for p in humans if p.sockets),
-            "deal": None if m is None else {"index": m.deal_index + 1, "total": len(m.schedule)},
+            "deal": None if m is None else m.progress(),
             "score": None if m is None or me.seat is None else m.scores[me.seat],
             "last_activity": room.last_activity,
         })
@@ -126,7 +143,13 @@ async def room_info(code: str) -> dict:
     room = manager.get(code)
     if room is None:
         raise HTTPException(404, "Кімнату не знайдено")
-    return {"code": room.code, "status": room.status, "player_count": len(room.players)}
+    return {
+        "code": room.code,
+        "game_id": room.game.id,
+        "status": room.status,
+        "player_count": len(room.players),
+        "max_players": room.game.max_players,
+    }
 
 
 @app.post("/api/rooms/{code}/join")
@@ -137,13 +160,13 @@ async def join_room(code: str, user: CurrentUser) -> SessionOut:
     async with room.lock:
         existing = room.by_user(user.id)
         if existing is not None:  # rejoin, e.g. from another device
-            return SessionOut(code=room.code, player_id=existing.id, token=existing.token)
+            return SessionOut(code=room.code, player_id=existing.id, token=existing.token, game_id=room.game.id)
         try:
             p = room.add_player(user.display_name, user_id=user.id)
         except GameError as e:
             raise HTTPException(409, str(e)) from e
         await room.broadcast()
-    return SessionOut(code=room.code, player_id=p.id, token=p.token)
+    return SessionOut(code=room.code, player_id=p.id, token=p.token, game_id=room.game.id)
 
 
 @app.websocket("/ws/{code}")
@@ -159,6 +182,8 @@ async def ws_room(ws: WebSocket, code: str, token: str = "") -> None:
     async with room.lock:
         player.sockets.add(ws)
         await room.presence_changed(player)
+    pinger = asyncio.create_task(room.ping_loop(player, ws))  # RTT for latency compensation
+
     async def reply_error(text: str) -> None:
         await ws.send_json({"type": "error", "message": text})
 
@@ -190,6 +215,8 @@ async def ws_room(ws: WebSocket, code: str, token: str = "") -> None:
     except Exception:  # noqa: BLE001 - last resort: log, then clean up below
         log.exception("websocket loop failed in room %s", room.code)
     finally:
+        pinger.cancel()
         async with room.lock:
             player.sockets.discard(ws)
+            player.pings.pop(ws, None)
             await room.presence_changed(player)

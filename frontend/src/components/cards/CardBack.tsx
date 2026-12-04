@@ -1,8 +1,13 @@
-import { memo } from 'react'
+import { createContext, memo, useContext } from 'react'
 import { alpha, CARD_RADIUS } from '../../lib/theme'
+import { PLATFORM_NAME } from '../../lib/brand'
+
+/** Monogram on card backs: the platform's initial by default; a game's table provides its own (Shanta: «Ш»). */
+export const CardBackMark = createContext(PLATFORM_NAME.slice(0, 1))
 
 export const CardBack = memo(function CardBack({ w }: { w: number }) {
   const r = w * CARD_RADIUS
+  const mark = useContext(CardBackMark)
   return (
     <div
       className="card-back"
@@ -35,7 +40,7 @@ export const CardBack = memo(function CardBack({ w }: { w: number }) {
               textShadow: `0 1px 0 ${alpha('shade', 35)}`,
             }}
           >
-            Ш
+            {mark}
           </span>
         )}
       </div>

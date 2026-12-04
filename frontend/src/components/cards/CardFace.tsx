@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { createContext, memo, useContext } from 'react'
 import { alpha, CARD_RADIUS, fade, tok } from '../../lib/theme'
 import type { CardCode, Suit } from '../../protocol'
 import { parseCard, RANK_LABEL, type Rank } from '../../lib/cards'
@@ -83,10 +83,16 @@ interface Props {
   minimal?: boolean
 }
 
+/**
+ * Whether the 7♠ is drawn as Shanta's special card (gold glow, shimmer, star). On by default; a game where the
+ * 7♠ is an ordinary card wraps its table in `<SpecialSeven.Provider value={false}>`.
+ */
+export const SpecialSeven = createContext(true)
+
 export const CardFace = memo(function CardFace({ card, w, minimal }: Props) {
   const { rank, suit } = parseCard(card)
   const h = w * 1.4
-  const seven = card === '7S'
+  const seven = useContext(SpecialSeven) && card === '7S'
   const pips = PIPS[rank]
   const color = suitColor(suit)
   return (

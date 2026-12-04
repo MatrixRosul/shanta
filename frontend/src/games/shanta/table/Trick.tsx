@@ -1,13 +1,14 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { shadow } from '../../lib/theme'
-import { CARD_RADIUS } from '../../lib/theme'
+import { shadow } from '../../../lib/theme'
+import { CARD_RADIUS } from '../../../lib/theme'
 import { useEffect, useState } from 'react'
-import type { Phase, TrickEntry } from '../../protocol'
-import { hashUnit, sevenLabel } from '../../lib/cards'
-import { PlayingCard } from '../cards/PlayingCard'
-import { SuitIcon } from '../cards/SuitIcon'
-import type { Point } from './geometry'
-import type { PlayOrigin } from '../../store/game'
+import type { Phase, TrickEntry } from '../protocol'
+import { hashUnit } from '../../../lib/cards'
+import { sevenLabel } from '../cards'
+import { PlayingCard } from '../../../components/cards/PlayingCard'
+import { SuitIcon } from '../../../components/cards/SuitIcon'
+import type { Point } from '../../../components/table/geometry'
+import type { PlayOrigin } from '../../../store/game'
 
 interface Props {
   trick: TrickEntry[]

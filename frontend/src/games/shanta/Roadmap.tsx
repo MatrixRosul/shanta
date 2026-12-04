@@ -6,11 +6,11 @@
 //   compact — game table on short landscape phones (no bars, tiny chips).
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { HistoryEntry, ModeType } from '../protocol'
-import type { DealSpec } from '../lib/schedule'
+import type { HistoryEntry, ModeType } from './protocol'
+import type { DealSpec } from './schedule'
 import { MODES, ModeIcon } from './modes'
-import { plural, signed } from '../lib/format'
-import { useElementSize, useViewport } from '../lib/hooks'
+import { plural, signed } from '../../lib/format'
+import { useElementSize, useViewport } from '../../lib/hooks'
 
 type Variant = 'strip' | 'stripLg' | 'compact' | 'full' | 'preview' | 'hero'
 

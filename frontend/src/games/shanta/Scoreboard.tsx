@@ -1,12 +1,13 @@
-import { fmtScore } from '../lib/format'
-import type { GameView, HistoryEntry, PlayerInfo } from '../protocol'
-import { MODE_NAME, modeHasBids } from '../lib/cards'
-import { SuitIcon } from './cards/SuitIcon'
-import { signed } from '../lib/format'
-import { Avatar } from './ui/Avatar'
+import { fmtScore } from '../../lib/format'
+import type { PlayerInfo } from '../../protocol'
+import type { GameView, HistoryEntry } from './protocol'
+import { MODE_NAME, modeHasBids } from './cards'
+import { SuitIcon } from '../../components/cards/SuitIcon'
+import { signed } from '../../lib/format'
+import { Avatar } from '../../components/ui/Avatar'
 import { MODES, ModeIcon } from './modes'
 import { Roadmap } from './Roadmap'
-import { avatarKey } from '../lib/avatar'
+import { avatarKey } from '../../lib/avatar'
 
 interface Props {
   game: GameView

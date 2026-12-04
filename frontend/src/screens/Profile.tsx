@@ -1,12 +1,14 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { PageHeader } from '../components/ui/PageHeader'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType, type FormEvent } from 'react'
 import { ApiError, getBackend } from '../api'
-import type { GameSummary, Stats } from '../protocol'
+import type { GameId, GameSummary, Stats } from '../protocol'
 import { useAuth } from '../store/auth'
 import { useGame } from '../store/game'
 import { fmtSince, plural } from '../lib/format'
 import { createAndOpenRoom, logout } from '../lib/account'
+import { navigate } from '../lib/router'
+import { GAME_LIST, getGameClient, MULTI_GAME } from '../games/registry'
 import { Avatar } from '../components/ui/Avatar'
 import { Button } from '../components/ui/Button'
 import { GameRow, StatCard } from '../components/profile'
@@ -21,7 +23,11 @@ export function ProfileScreen() {
   const user = useAuth((s) => s.user)
   const setUser = useAuth((s) => s.setUser)
   const toast = useGame((s) => s.toast)
-  const [stats, setStats] = useState<Stats | null>(null)
+  const [statsAll, setStatsAll] = useState<Stats | null>(null)
+  const [byGame, setByGame] = useState<Record<GameId, Stats> | null>(null)
+  /** 'all' or a game id: filters the stats and the history list. */
+  const [tab, setTab] = useState<'all' | GameId>('all')
+  const tabRef = useRef(tab)
   const [games, setGames] = useState<GameSummary[]>([])
   const [total, setTotal] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
@@ -35,7 +41,8 @@ export function ProfileScreen() {
       .then((r) => {
         if (!alive) return
         setUser(r.user)
-        setStats(r.stats)
+        setStatsAll(r.stats)
+        setByGame(r.stats_by_game)
       })
       .catch((e) => alive && !(e instanceof ApiError && e.status === 401) && toast(e instanceof ApiError ? e.message : 'Не вдалося завантажити профіль'))
     return () => {
@@ -45,20 +52,35 @@ export function ProfileScreen() {
 
   const more = useCallback(async () => {
     if (busy.current) return
+    const forTab = tabRef.current
     busy.current = true
     setLoading(true)
     setFailed(false)
     try {
-      const r = await (await getBackend()).myGames(PAGE, games.length)
+      const r = await (await getBackend()).myGames(PAGE, games.length, forTab === 'all' ? undefined : forTab)
+      if (forTab !== tabRef.current) return // switched tabs meanwhile: that page is stale
       setGames((g) => [...g, ...r.items.filter((x) => !g.some((y) => y.id === x.id))])
       setTotal(r.total)
     } catch {
-      setFailed(true)
+      if (forTab === tabRef.current) setFailed(true)
     } finally {
-      busy.current = false
-      setLoading(false)
+      if (forTab === tabRef.current) {
+        busy.current = false
+        setLoading(false)
+      }
     }
   }, [games.length])
+
+  function selectTab(t: 'all' | GameId) {
+    if (t === tab) return
+    tabRef.current = t
+    busy.current = false
+    setTab(t)
+    setGames([])
+    setTotal(null)
+    setFailed(false)
+    setLoading(false)
+  }
 
   useEffect(() => {
     if (total == null && !failed) void more()
@@ -76,6 +98,10 @@ export function ProfileScreen() {
   }, [hasMore, more])
 
   if (!user) return null
+  const empty: Stats = { games_played: 0, wins: 0, best_score: null, avg_score: null, avg_place: null }
+  const stats = tab === 'all' ? statsAll : byGame ? (byGame[tab] ?? empty) : null
+  const tabGame = tab === 'all' ? (MULTI_GAME ? null : GAME_LIST[0]) : getGameClient(tab)
+  const newGame = () => (tabGame ? void createAndOpenRoom(tabGame.id) : navigate('/'))
   const winRate = stats && stats.games_played ? Math.round((stats.wins / stats.games_played) * 100) : null
 
   return (
@@ -110,7 +136,9 @@ export function ProfileScreen() {
           </div>
         </motion.header>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 lg:gap-3">
+        {MULTI_GAME && <GameTabs value={tab} onChange={selectTab} />}
+
+        <div key={tab} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 lg:gap-3">
           <StatCard label="Ігор" value={stats?.games_played ?? null} delay={0.02} />
           <StatCard label="Перемог" value={stats?.wins ?? null} sub={winRate != null ? `${winRate}% перемог` : undefined} delay={0.06} accent />
           <StatCard label="Рекорд" value={stats?.best_score ?? null} delay={0.1} />
@@ -120,11 +148,11 @@ export function ProfileScreen() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.22 }}
-            onClick={() => void createAndOpenRoom()}
+            onClick={newGame}
             className="flex min-h-[92px] flex-col items-start justify-center rounded-[20px] border border-accent/30 bg-accent/10 px-3.5 py-3 text-left transition hover:bg-accent/15"
           >
             <span className="font-display text-[17px] font-extrabold text-accent">+ Нова гра</span>
-            <span className="mt-0.5 text-xs text-fg-muted">Створити кімнату</span>
+            <span className="mt-0.5 text-xs text-fg-muted">{tabGame ? (MULTI_GAME ? `Кімната: ${tabGame.title}` : 'Створити кімнату') : 'Обрати гру'}</span>
           </motion.button>
         </div>
 
@@ -138,7 +166,7 @@ export function ProfileScreen() {
         </div>
 
         {total === 0 ? (
-          <EmptyGames />
+          <EmptyGames onNew={newGame} />
         ) : (
           <div className="space-y-2.5 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
             {games.map((g, i) => (
@@ -161,7 +189,7 @@ export function ProfileScreen() {
   )
 }
 
-function EmptyGames() {
+function EmptyGames({ onNew }: { onNew: () => void }) {
   const reduce = useReducedMotion()
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass flex flex-col items-center rounded-panel px-6 py-8 text-center">
@@ -170,8 +198,8 @@ function EmptyGames() {
       </motion.div>
       <div className="mt-3 font-display text-lg font-extrabold text-fg">Ще жодної партії</div>
       <p className="mt-1 max-w-xs text-sm text-fg-muted">Зіграй першу гру — вона з’явиться тут разом з усією таблицею очок.</p>
-      <Button variant="primary" size="lg" className="mt-5" onClick={() => void createAndOpenRoom()}>
-        Створити гру
+      <Button variant="primary" size="lg" className="mt-5" onClick={onNew}>
+        Зіграти
       </Button>
     </motion.div>
   )
@@ -246,5 +274,46 @@ function DisplayName({ value, onSave }: { value: string; onSave: (v: string) => 
         </motion.button>
       )}
     </AnimatePresence>
+  )
+}
+
+/** «Усі ігри» + one tab per game: filters the stats and the history below. */
+function GameTabs({ value, onChange }: { value: 'all' | GameId; onChange: (v: 'all' | GameId) => void }) {
+  const tabs: { id: 'all' | GameId; label: string; Mark?: ComponentType<{ size: number }> }[] = [
+    { id: 'all', label: 'Усі ігри' },
+    ...GAME_LIST.map((g) => ({ id: g.id, label: g.title, Mark: g.Mark })),
+  ]
+  return (
+    <div role="tablist" aria-label="Статистика за грою" className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1 no-scrollbar">
+      {tabs.map((t) => {
+        const on = t.id === value
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onChange(t.id)}
+            className={`relative flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
+              on ? 'text-accent-fg' : 'text-fg/75 hover:bg-haze/6 hover:text-fg'
+            }`}
+          >
+            {on && (
+              <motion.span
+                layoutId="profile-game-tab"
+                className="absolute inset-0 rounded-full bg-accent"
+                transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+              />
+            )}
+            {t.Mark && (
+              <span className="relative">
+                <t.Mark size={18} />
+              </span>
+            )}
+            <span className="relative">{t.label}</span>
+          </button>
+        )
+      })}
+    </div>
   )
 }

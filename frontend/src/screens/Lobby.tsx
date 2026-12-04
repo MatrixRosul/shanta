@@ -1,20 +1,23 @@
 import { motion, useReducedMotion } from 'motion/react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useViewport } from '../lib/hooks'
+import { plural } from '../lib/format'
 import type { RoomState } from '../protocol'
 import { useGame } from '../store/game'
 import { navigate } from '../lib/router'
 import { Button } from '../components/ui/Button'
 import { PlayerList } from '../components/lobby/PlayerList'
-import { MatchSettings } from '../components/lobby/Settings'
 import { Sheet } from '../components/ui/Sheet'
-import { RulesContent } from '../components/table/RulesSheet'
+import type { GameClient } from '../games/types'
+import { useCatalogEntry } from '../games/registry'
 
-export function Lobby({ room }: { room: RoomState }) {
+/** The room before the match: generic for every game; the settings panel and the rules come from the game. */
+export function Lobby({ room, game }: { room: RoomState; game: GameClient }) {
   const send = useGame((s) => s.send)
   const toast = useGame((s) => s.toast)
   const isHost = room.me === room.host_id
   const n = room.players.length
+  const limits = useCatalogEntry(game.id)?.players ?? game.players
   const desktop = useViewport().w >= 1024
   const [rules, setRules] = useState(false)
   const [leaving, setLeaving] = useState(false)
@@ -24,7 +27,7 @@ export function Lobby({ room }: { room: RoomState }) {
   async function invite() {
     if (canShare) {
       try {
-        await navigator.share({ title: 'Шанта', text: `Заходь грати в Шанту! Код: ${room.code}`, url: link })
+        await navigator.share({ title: game.title, text: `Заходь грати: ${game.title}! Код: ${room.code}`, url: link })
         return
       } catch (e) {
         if ((e as DOMException)?.name === 'AbortError') return
@@ -41,7 +44,7 @@ export function Lobby({ room }: { room: RoomState }) {
   // The protocol has no "leave" message: we just drop the socket and keep the session,
   // so opening the room link again reconnects to the same seat.
   function leave() {
-    navigate('/')
+    navigate(`/play/${game.id}`)
   }
 
   const host = room.players.find((p) => p.id === room.host_id)
@@ -49,7 +52,7 @@ export function Lobby({ room }: { room: RoomState }) {
 
   const startArea = (desktop: boolean) =>
     isHost ? (
-      <StartButton n={n} desktop={desktop} onStart={() => send({ type: 'start' })} />
+      <StartButton n={n} min={limits.min} desktop={desktop} onStart={() => send({ type: 'start' })} />
     ) : (
       <div className="glass flex min-h-14 items-center justify-center gap-3 rounded-2xl px-4 py-2 text-center text-sm text-fg-muted lg:text-[15px]">
         <motion.span
@@ -63,8 +66,10 @@ export function Lobby({ room }: { room: RoomState }) {
 
   const sheets = (
     <>
-      <Sheet open={rules} onClose={() => setRules(false)} title="Правила" wide>
-        <RulesContent />
+      <Sheet open={rules} onClose={() => setRules(false)} title={`Правила · ${game.title}`} wide>
+        <Suspense fallback={<PartFallback />}>
+          <game.Rules />
+        </Suspense>
       </Sheet>
       <Sheet open={leaving} onClose={() => setLeaving(false)} title="Вийти з кімнати?">
         <p className="text-sm text-fg-muted">Ти залишишся в списку гравців як «не в мережі» і зможеш повернутись за кодом {room.code}.</p>
@@ -83,6 +88,8 @@ export function Lobby({ room }: { room: RoomState }) {
       <>
         <DesktopLobby
           room={room}
+          game={game}
+          max={limits.max}
           isHost={isHost}
           n={n}
           start={startArea(true)}
@@ -109,7 +116,7 @@ export function Lobby({ room }: { room: RoomState }) {
             </svg>
             Вийти
           </button>
-          <span className="font-display text-xl font-black text-accent">Шанта</span>
+          <span className="font-display text-xl font-black" style={{ color: game.accent }}>{game.title}</span>
           <button onClick={() => setRules(true)} className="h-11 rounded-full px-3 text-sm text-fg-muted hover:bg-haze/5 hover:text-fg">
             Правила
           </button>
@@ -145,10 +152,11 @@ export function Lobby({ room }: { room: RoomState }) {
           <section className="glass min-w-0 rounded-panel p-4 sm:p-5">
             <div className="mb-3 flex items-baseline justify-between px-1">
               <h2 className="font-display text-xl font-extrabold text-fg">Гравці</h2>
-              <span className="text-sm text-fg/60 tabular">{n} / 6</span>
+              <span className="text-sm text-fg/60 tabular">{n} / {limits.max}</span>
             </div>
             <PlayerList
               room={room}
+              max={limits.max}
               isHost={isHost}
               onAddBot={() => send({ type: 'add_bot' })}
               onRemove={(id) => send({ type: 'remove_player', player_id: id })}
@@ -159,12 +167,14 @@ export function Lobby({ room }: { room: RoomState }) {
               <h2 className="font-display text-xl font-extrabold text-fg">Налаштування партії</h2>
               {!isHost && <span className="text-xs text-fg/60">змінює хост</span>}
             </div>
-            <MatchSettings
-              config={room.config}
-              editable={isHost}
-              players={n}
-              onChange={(config) => send({ type: 'set_config', config })}
-            />
+            <Suspense fallback={<PartFallback />}>
+              <game.LobbySettings
+                config={room.config}
+                editable={isHost}
+                players={n}
+                onChange={(config) => send({ type: 'set_config', config })}
+              />
+            </Suspense>
           </section>
         </div>
       </div>
@@ -183,6 +193,8 @@ export function Lobby({ room }: { room: RoomState }) {
 /** ≥1024px: app-like 2 panes — sidebar (room + players + start) and the settings pane. */
 function DesktopLobby({
   room,
+  game,
+  max,
   isHost,
   n,
   start,
@@ -192,6 +204,8 @@ function DesktopLobby({
   onRules,
 }: {
   room: RoomState
+  game: GameClient
+  max: number
   isHost: boolean
   n: number
   start: ReactNode
@@ -212,7 +226,7 @@ function DesktopLobby({
           </svg>
           Вийти
         </button>
-        <span className="font-display text-2xl font-black text-accent">Шанта</span>
+        <span className="font-display text-2xl font-black" style={{ color: game.accent }}>{game.title}</span>
         <button onClick={onRules} className={navBtn}>
           Правила
         </button>
@@ -246,11 +260,12 @@ function DesktopLobby({
 
           <div className="flex shrink-0 items-baseline justify-between px-5 pb-2 pt-4">
             <h2 className="font-display text-[19px] font-extrabold text-fg">Гравці</h2>
-            <span className="text-[13px] text-fg/60 tabular">{n} / 6</span>
+            <span className="text-[13px] text-fg/60 tabular">{n} / {max}</span>
           </div>
           <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-3">
             <PlayerList
               room={room}
+              max={max}
               isHost={isHost}
               onAddBot={() => send({ type: 'add_bot' })}
               onRemove={(id) => send({ type: 'remove_player', player_id: id })}
@@ -269,13 +284,15 @@ function DesktopLobby({
             <h2 className="font-display text-[20px] font-extrabold text-fg">Налаштування партії</h2>
             {!isHost && <span className="text-[13px] text-fg/60">змінює хост</span>}
           </div>
-          <MatchSettings
-            config={room.config}
-            editable={isHost}
-            players={n}
-            wide
-            onChange={(config) => send({ type: 'set_config', config })}
-          />
+          <Suspense fallback={<PartFallback />}>
+            <game.LobbySettings
+              config={room.config}
+              editable={isHost}
+              players={n}
+              wide
+              onChange={(config) => send({ type: 'set_config', config })}
+            />
+          </Suspense>
         </motion.main>
       </div>
     </div>
@@ -291,7 +308,7 @@ const START_GUARD_MS = 900
  * until 2 players are seated (bots are added only from the player list), so no other action
  * ever swaps in under the finger.
  */
-function StartButton({ n, desktop, onStart }: { n: number; desktop: boolean; onStart: () => void }) {
+function StartButton({ n, min, desktop, onStart }: { n: number; min: number; desktop: boolean; onStart: () => void }) {
   const changedAt = useRef(0)
   const first = useRef(true)
   useEffect(() => {
@@ -301,12 +318,12 @@ function StartButton({ n, desktop, onStart }: { n: number; desktop: boolean; onS
     }
     changedAt.current = performance.now()
   }, [n])
-  const ready = n >= 2
+  const ready = n >= min
   return (
     <div>
       {!ready && (
         <p className="mb-2 text-center text-[13px] leading-snug text-fg/75 [@media(max-height:500px)]:mb-1.5">
-          Потрібно щонайменше 2 гравці — додай бота в списку або поклич друзів
+          Потрібно щонайменше {min} {plural(min, 'гравець', 'гравці', 'гравців')} — додай бота в списку або поклич друзів
         </p>
       )}
       <Button
@@ -319,8 +336,13 @@ function StartButton({ n, desktop, onStart }: { n: number; desktop: boolean; onS
           onStart()
         }}
       >
-        {ready ? `Почати гру · ${n} ${n < 5 ? 'гравці' : 'гравців'}` : 'Почати гру'}
+        {ready ? `Почати гру · ${n} ${plural(n, 'гравець', 'гравці', 'гравців')}` : 'Почати гру'}
       </Button>
     </div>
   )
+}
+
+/** While a game's lazy part (settings, rules) loads — usually a few ms from cache. */
+function PartFallback() {
+  return <div className="h-40 animate-pulse rounded-2xl bg-haze/5 motion-reduce:animate-none" aria-busy="true" />
 }

@@ -1,4 +1,8 @@
-# Протокол клієнт ↔ сервер (v2)
+# Протокол клієнт ↔ сервер (v3 — платформа ігор)
+
+> v3: сайт — платформа карткових ігор. Кімната належить одній грі (`game_id`). Спільне (акаунти, кімнати, лобі,
+> стікери, історія) описане тут; усе, що стосується конкретної гри, — у розділі цієї гри (зараз: «Шанта»).
+> Див. «Платформа ігор (v3)» внизу.
 
 Бекенд: FastAPI, `http://localhost:8010`. Фронтенд у dev проксіює `/api` і `/ws` на бекенд (Vite proxy).
 У проді адреса бекенду береться з `VITE_API_URL` (http/https), WebSocket — та сама адреса з `ws/wss`.
@@ -25,9 +29,9 @@ Python-repr чи сирий ввід клієнта. Помилка валіда
 
 | Метод | Шлях | Тіло | Відповідь |
 |---|---|---|---|
-| POST | `/api/rooms` | — | `{code, player_id, token}` — створює кімнату, ти хост · 429 якщо в тебе вже 5 незавершених кімнат, де ти хост |
-| POST | `/api/rooms/{code}/join` | — | `{code, player_id, token}`; 404 — нема кімнати, 409 — повна (6), «Гра вже йде» або «Гра вже завершилась» |
-| GET | `/api/rooms/{code}` | — | `{code, status, player_count}` |
+| POST | `/api/rooms` | `{game_id?}` (за замовч. `"shanta"`) | `{code, player_id, token, game_id}` — створює кімнату гри, ти хост; 404 — невідома гра, 409 — гра ще недоступна · 429 якщо в тебе вже 5 незавершених кімнат, де ти хост |
+| POST | `/api/rooms/{code}/join` | — | `{code, player_id, token, game_id}`; 404 — нема кімнати, 409 — повна (`max_players` гри; Шанта — 6), «Гра вже йде» або «Гра вже завершилась» |
+| GET | `/api/rooms/{code}` | — | `{code, game_id, status, player_count, max_players}` |
 | GET | `/api/health` | — | `{ok: true, rooms: number}` — для health-check платформи |
 
 Код кімнати — 5 великих літер/цифр, напр. `K7Q2M`.
@@ -39,7 +43,7 @@ Python-repr чи сирий ввід клієнта. Помилка валіда
 - Повідомлення — лише текстові JSON-об'єкти (≤ 16 000 символів). Бінарний кадр, некоректний JSON
   (зокрема `Infinity`/`NaN`), не-об'єкт, невідомий тип чи неправильні типи полів (напр. `"value": true`, `"card": ""`,
   `config` не об'єкт) → `{"type": "error", "message": "..."}`, **з'єднання не рветься**.
-- Числа мають бути справжніми цілими (`3`, а не `3.0`, `"3"` чи `true`): `bid.value`, `turn_seconds`, `dark_multiplier`, `extra_mode_deals`.
+- Числа мають бути справжніми цілими (`3`, а не `3.0`, `"3"` чи `true`): `bid.value`, `turn_seconds`, `dark_multiplier`, `extra_mode_deals`, `max_cards`.
 - Повільний клієнт: якщо надсилання стану одному сокету триває > 3 с, сервер закриває цей сокет (клієнт має перепідключитися).
 
 Коди закриття WebSocket:
@@ -75,12 +79,13 @@ Python-repr чи сирий ввід клієнта. Помилка валіда
 ```ts
 type RoomState = {
   code: string
+  game_id: GameId                  // v3: яка гра в кімнаті (не змінюється)
   me: string                       // мій player_id
   host_id: string
   status: "lobby" | "playing" | "finished"
   config: MatchConfig
   players: { id: string; name: string; seat: number; is_bot: boolean; user_id: string | null; connected: boolean }[]  // сортовано за seat
-  game: GameView | null            // null у лобі
+  game: GameView | null            // null у лобі; форма залежить від game_id (для "shanta" — нижче)
   server_now: number               // unix ms на сервері в момент відправки — для корекції розбіжності годинників
                                    // (дедлайн у локальному часі ≈ turn_deadline - server_now + Date.now())
 }
@@ -91,6 +96,7 @@ type MatchConfig = {
   extra_mode_deals: number | "per_player"  // роздач у кожному додатковому режимі: 1..12 або N гравців (за замовч. "per_player")
   dark_multiplier: number          // 2
   turn_seconds: number             // 0 = без таймера; за замовч. 45
+  max_cards: number | null         // максимум карт X (1–18); null = усі (36 // N); за замовч. null
 }
 
 type GameView = {
@@ -194,6 +200,7 @@ type GamePlayer = {
 
 type GameSummary = {
   id: string
+  game_id: GameId              // v3; старі записи — "shanta"
   code: string                 // код кімнати
   started_at: string
   finished_at: string
@@ -224,8 +231,8 @@ type GameDetail = GameSummary & {
 | PATCH | `/api/me` | `{display_name}` | `{user: User}` |
 | GET | `/api/me/games?limit=20&offset=0` | — | `{items: GameSummary[], total: number}` (нові спершу) |
 | GET | `/api/games/{id}` | — | `GameDetail` · 403 якщо ти не грав у цій партії |
-| POST | `/api/rooms` | — (тіло ігнорується) | `{code, player_id, token}` · ім'я гравця = `display_name` |
-| POST | `/api/rooms/{code}/join` | — | `{code, player_id, token}`. Якщо ти **вже** в цій кімнаті — повертає твою існуючу сесію (можна перепідключитися з іншого пристрою навіть під час гри) |
+| POST | `/api/rooms` | `{game_id?}` (v3) | `{code, player_id, token, game_id}` · ім'я гравця = `display_name` |
+| POST | `/api/rooms/{code}/join` | — | `{code, player_id, token, game_id}`. Якщо ти **вже** в цій кімнаті — повертає твою існуючу сесію (можна перепідключитися з іншого пристрою навіть під час гри) |
 
 Правила: логін 3–20 символів (літери будь-якої мови, цифри, `_`, `.`, `-`), регістр не важливий для унікальності;
 логін нормалізується (Unicode NFKC: напр. повноширинні `ｍａｘ` → `max`), має містити хоча б одну літеру чи цифру
@@ -263,3 +270,129 @@ type GameDetail = GameSummary & {
 `[{code, status: "lobby"|"playing", players: [{name, is_bot, user_id, connected}], online, deal: {index, total} | null, score: number | null, last_activity}]`.
 Повернення: `POST /api/rooms/{code}/join` повертає те саме місце й токен (нового гравця не створює).
 Кімнати живуть у пам'яті сервера: зникають після 6 годин без активності, коли всі відключились, або після перезапуску сервера. Завершені партії зберігаються в історії (БД).
+
+
+---
+
+# Платформа ігор (v3)
+
+## Ідея
+Один акаунт, багато ігор. Головна — каталог ігор; обираєш гру → сторінка гри (створити кімнату, правила, твоя
+статистика й історія саме цієї гри). Код кімнати глобальний: приєднання за кодом / посиланням `/r/CODE`
+відкриває кімнату тієї гри, якій вона належить.
+
+`GameId` — рядок-ідентифікатор модуля гри: `"shanta"` (згодом інші). Бекенд: `backend/games/<id>/`,
+фронтенд: `frontend/src/games/<id>/`. Як додати гру — `docs/adding-a-game.md`.
+
+## REST
+
+| Метод | Шлях | Тіло | Відповідь |
+|---|---|---|---|
+| GET | `/api/catalog` | — | `CatalogGame[]` — усі зареєстровані ігри (без авторизації) |
+| POST | `/api/rooms` | `{game_id?: GameId}` | `{code, player_id, token, game_id}`; без тіла / без `game_id` → `"shanta"` (сумісність) |
+| GET | `/api/rooms/{code}` | — | `{code, game_id, status, player_count, max_players}` |
+| GET | `/api/me` | — | `{user, stats, stats_by_game: Record<GameId, Stats>}` — `stats` = усі ігри разом; у `stats_by_game` є **кожна** зареєстрована гра (нулі / `null`, якщо ще не грав) |
+| GET | `/api/me/games?limit&offset&game_id?` | — | `{items: GameSummary[], total}`; `game_id` фільтрує за грою; невідомий `game_id` → порожній список (не 404) |
+| GET | `/api/me/rooms` | — | як раніше + поле `game_id` у кожній кімнаті; `deal` — прогрес матчу з `Match.progress()` (для Шанти `{index, total}` роздач) |
+| POST | `/api/rooms/{code}/join` | — | як раніше + `game_id` |
+
+```ts
+type GameId = string                 // "shanta"
+
+type CatalogGame = {
+  id: GameId
+  title: string                      // "Шанта"
+  tagline: string                    // коротко, 1 рядок
+  min_players: number
+  max_players: number
+  available: boolean                 // false — «скоро», кімнату створити не можна (409)
+}
+```
+
+`GameSummary` отримує `game_id: GameId`. Поля `deals_total`, `modes`, `schedule`, `history`, `config` лишаються
+(їхній зміст визначає гра; для Шанти — як описано вище). Старі записи історії без гри вважаються `"shanta"`.
+
+## WebSocket (загальне для всіх ігор)
+
+Платформа сама обробляє: `set_config` (зміст `config` валідує модуль гри), `add_bot`, `remove_player`, `start`,
+`back_to_lobby`, `react`, `pong` (див. «Пінг»). **Усі інші** типи повідомлень передаються модулю гри кімнати
+(для Шанти — `bid`, `play`; список — `GameModule.message_types`). Невідомий для гри тип → `error`
+«Невідомий тип повідомлення»; тип гри, надісланий у лобі (матчу ще нема), → «Гра не почалась».
+Якщо `game.seats` — масив об'єктів із полем `seat`, платформа додає кожному `player_id`; `game.turn_deadline` додається завжди.
+Межі кількості гравців (`start`, приєднання) — з `min_players`/`max_players` гри.
+
+## Модуль гри (бекенд)
+
+Кожна гра реєструється в `backend/games/registry.py` об'єктом, що реалізує `GameModule`
+(`backend/games/base.py`): метадані каталогу, `default_config()/config_from_dict()`, `create_match(n, config)`.
+Матч реалізує `Match`: `view(seat)`, `finished`, `scores`, `apply(seat, msg)`, `next_step()` (пауза → `advance()`,
+або чий хід), `bot_action(seat, rng)`, `auto_action(seat)`, `progress()`, `history_record()` (що зберегти в історію).
+У БД гра партії — колонка `games.game_type` (міграція додає її до старих баз зі значенням `"shanta"`).
+Таймери, боти, офлайн-автохід, хост і збереження історії — спільні в `app/rooms.py`.
+
+---
+
+# Говно (`game_id: "govno"`)
+
+Правила — `docs/rules/govno.md`. Гра на реакцію: на свою колоду ти не дивишся, кидаєш верхню карту; при збігу всі б'ють по стопці.
+
+## Пінг (платформа, для всіх ігор)
+
+Сервер кожні ~3 с шле кожному сокету `{"type": "ping", "t": <server ms>}`; клієнт **одразу** відповідає
+`{"type": "pong", "t": <те саме t>}`. Сервер тримає згладжений RTT кожного гравця. Ігри на реакцію
+віднімають від часу отримання натискання `RTT / 2` (компенсація затримки). Недійсний `pong` ігнорується без `error`.
+`t` — ціле число з того самого `ping`, на цей самий сокет; повтор, чужий або застарілий `t` ігноруються.
+RTT — експоненційне згладжування по всіх сокетах гравця; один вимір обмежено 1000 мс (компенсація ≤ 500 мс).
+Перший `ping` — через ~0.5 с після підключення.
+
+## Налаштування
+
+```ts
+type GovnoConfig = { turn_seconds: number }   // 0 = без таймера, або 5..60; за замовч. 10
+```
+
+## Клієнт → сервер
+
+```jsonc
+{"type": "throw"}   // кинути верхню карту своєї колоди (лише в свій хід, фаза "playing")
+{"type": "slap"}    // рука на стопку (будь-коли, поки ти в грі; на порожній стіл, повторна в тій самій реакції
+                    // чи під час collect — ігнорується; від того, хто вже вийшов, — error)
+```
+
+## Стан (`RoomState.game` для govno)
+
+```ts
+type GovnoView = {
+  phase: "playing" | "reaction" | "collect" | "finished"
+  // playing  — чекаємо, поки turn_seat кине карту
+  // reaction — був збіг, чекаємо руки всіх гравців у грі
+  // collect  — ~1.5 с показуємо, хто забрав стопку (last_take), далі "playing"
+  seq: number                      // +1 на кожну подію (кинута карта, рука, забрана стопка) — для анімацій
+  turn_seat: number | null         // чий хід кидати (у playing)
+  turn_deadline: number | null     // додає платформа: у playing — дедлайн кидка (якщо таймер увімкнено і кидає людина),
+                                   // у reaction — дедлайн руки (якщо таймер увімкнено); інакше null
+  pile: CardCode[]                 // стопка на столі, знизу вгору (остання = верхня)
+  match: "suit" | "rank" | "both" | null   // у reaction: чим збіглася верхня карта з попередньою
+  slaps: number[]                  // у reaction: seats, що вже вдарили, у порядку (з компенсацією пінгу)
+  seats: {
+    seat: number
+    player_id: string              // додає платформа
+    card_count: number
+    out: boolean                   // позбувся карт, вийшов
+    place: number | null           // місце, коли вийшов (1 = перший); у finished — і програвшому (out: false)
+  }[]
+  last_take: {                     // остання забрана стопка (для анімації й підпису), інакше null
+    seq: number
+    seat: number                   // хто забрав
+    count: number
+    reason: "last" | "false_slap"  // останній вдарив / хибна рука
+  } | null
+  can_throw: boolean               // мій хід кидати
+  can_slap: boolean                // я в грі і ще не вдарив у цій реакції
+  scores: number[]                 // за seat; у finished: N − місце
+  places: number[] | null          // у finished: місце кожного seat
+}
+```
+
+Історія (`GameSummary` для govno): `deals_total = 0`, `modes = []`, `history` — список забраних стопок
+`{seat, count, reason}`, `config` — GovnoConfig.

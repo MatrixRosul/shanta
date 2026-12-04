@@ -6,13 +6,15 @@ import { avatarKey } from '../../lib/avatar'
 
 interface Props {
   room: RoomState
+  /** Seats at the table (the game's max players). */
+  max: number
   isHost: boolean
   onAddBot: () => void
   onRemove: (id: string) => void
 }
 
-export function PlayerList({ room, isHost, onAddBot, onRemove }: Props) {
-  const empty = Math.max(0, 6 - room.players.length)
+export function PlayerList({ room, max, isHost, onAddBot, onRemove }: Props) {
+  const empty = Math.max(0, max - room.players.length)
   // A freshly added bot lands where «+ Бот» was, with its «×» right under the finger:
   // ignore removals for a moment after the seat count changes.
   const changedAt = useRef(0)

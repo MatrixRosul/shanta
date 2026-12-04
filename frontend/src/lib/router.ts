@@ -27,6 +27,8 @@ export type Route =
   | { name: 'login' }
   | { name: 'profile' }
   | { name: 'game'; id: string }
+  /** v3: a game's page (create a room, rules, my stats). `/games/:id` stays the finished-game detail. */
+  | { name: 'play'; gameId: string }
 
 export function matchRoute(path: string): Route {
   const m = /^\/r\/([A-Za-z0-9]{3,12})\/?$/.exec(path)
@@ -35,5 +37,7 @@ export function matchRoute(path: string): Route {
   if (/^\/me\/?$/.test(path)) return { name: 'profile' }
   const g = /^\/games\/([^/]+)\/?$/.exec(path)
   if (g) return { name: 'game', id: decodeURIComponent(g[1]) }
+  const p = /^\/play\/([^/]+)\/?$/.exec(path)
+  if (p) return { name: 'play', gameId: decodeURIComponent(p[1]).toLowerCase() }
   return { name: 'home' }
 }

@@ -1,8 +1,12 @@
-"""In-memory rooms: players, connections, and the async driver around ShantaMatch.
+"""In-memory rooms: players, connections, and the async driver around any game's `Match`.
 
 Every mutation goes through `Room.lock`. After each change the room
 re-broadcasts personalized state and (re)schedules exactly one pending
-automatic step: pause → advance, bot move, or turn-timer auto move.
+automatic step: pause → advance, bot move, or turn-timer auto move (for a
+`concurrent` step — the earliest of the per-seat actions; the rest follow
+after the next reschedule). Each socket is pinged for a smoothed per-player RTT
+used to latency-compensate the receive time passed to `Match.apply(at_ms=...)`.
+Game-agnostic: everything game-specific lives behind `games.base.GameModule` / `Match`.
 """
 
 from __future__ import annotations
@@ -16,21 +20,18 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any, Literal
 
 from fastapi import WebSocket
 
 from app import history, memes
 from app.db import utcnow
 
-from engine.cards import Card, Suit
-from games.shanta.bot import bot_action
-from games.shanta.match import MAX_PLAYERS, MIN_PLAYERS, GameError, MatchConfig, Phase, ShantaMatch
-from games.shanta.trick import SevenMode
+from games.base import GameError, GameModule, Match, Step, opt_str
+from games.registry import DEFAULT_GAME, GAMES
 
 log = logging.getLogger("shanta.rooms")
 
-TRICK_PAUSE = 1.5
-DEAL_PAUSE = 5.0
 BOT_DELAY = (0.7, 1.4)
 BOT_NAMES = ["Бот Тарас", "Бот Оксана", "Бот Степан", "Бот Марічка", "Бот Петро", "Бот Ганна"]
 # Sticker pack ids (must match frontend/src/components/stickers). See docs/protocol.md.
@@ -43,6 +44,12 @@ CODE_ALPHABET = "".join(c for c in string.ascii_uppercase + string.digits if c n
 OFFLINE_AUTO_SECONDS = 60.0  # turn timer off + current player offline -> auto move after this (rules §9)
 HOST_GRACE = 10.0  # host offline this long in lobby/finished -> host passes on (survives a page reload)
 SEND_TIMEOUT = 3.0  # seconds; a socket slower than this is dropped so it can't stall the room
+# Ping/RTT (docs/protocol.md «Пінг»): server pings every socket, keeps an EWMA RTT per player.
+PING_FIRST = 0.5  # seconds after connect
+PING_INTERVAL = 3.0
+PING_KEEP = 4  # unanswered pings remembered per socket
+RTT_ALPHA = 0.3  # EWMA weight of a new sample
+MAX_RTT_MS = 1000.0  # samples are clamped: a client delaying pongs gains at most MAX_RTT_MS / 2 compensation
 
 # Fire-and-forget tasks (history saves, socket closes): keep strong refs, drain on shutdown.
 _background: set[asyncio.Task] = set()
@@ -68,20 +75,6 @@ async def _close_quietly(ws: WebSocket, code: int = 1000) -> None:
         pass
 
 
-def _strict_int(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise GameError("Очікується ціле число")
-    return value
-
-
-def _opt_str(value: object) -> str | None:
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        raise GameError("Некоректне повідомлення")
-    return value
-
-
 @dataclass
 class Player:
     id: str
@@ -92,6 +85,8 @@ class Player:
     user_id: str | None = None
     last_reaction: float = 0.0
     sockets: set[WebSocket] = field(default_factory=set)
+    rtt_ms: float | None = None  # smoothed over this player's sockets
+    pings: dict[WebSocket, dict[int, float]] = field(default_factory=dict)  # ws -> {t: monotonic sent}
 
     @property
     def connected(self) -> bool:
@@ -99,18 +94,20 @@ class Player:
 
 
 class Room:
-    def __init__(self, code: str):
+    def __init__(self, code: str, game: GameModule | None = None):
         self.code = code
+        self.game: GameModule = game or GAMES[DEFAULT_GAME]
         self.players: list[Player] = []
         self.host_id: str | None = None
-        self.config = MatchConfig()
-        self.match: ShantaMatch | None = None
+        self.config: Any = self.game.default_config()
+        self.match: Match | None = None
         self.lock = asyncio.Lock()
         self.turn_deadline: float | None = None  # unix seconds
         self.last_activity = time.time()
         self._task: asyncio.Task | None = None
         self._host_task: asyncio.Task | None = None
         self._rng = random.Random()
+        self._window: _Window | None = None  # current `concurrent` step
         self.started_at = None
         self.saved = False
 
@@ -120,7 +117,7 @@ class Room:
     def status(self) -> str:
         if self.match is None:
             return "lobby"
-        return "finished" if self.match.phase is Phase.FINISHED else "playing"
+        return "finished" if self.match.finished else "playing"
 
     def by_token(self, token: str) -> Player | None:
         return next((p for p in self.players if p.token == token and not p.is_bot), None)
@@ -141,7 +138,7 @@ class Room:
             raise GameError("Гра вже завершилась")
         if self.status != "lobby":
             raise GameError("Гра вже йде")
-        if len(self.players) >= MAX_PLAYERS:
+        if len(self.players) >= self.game.max_players:
             raise GameError("Кімната заповнена")
         name = name.strip()[:24] or "Гравець"
         p = Player(uuid.uuid4().hex[:10], name, secrets.token_urlsafe(24), len(self.players), is_bot, user_id)
@@ -155,14 +152,11 @@ class Room:
     async def presence_changed(self, player: Player) -> None:
         """Call under lock after `player`'s socket connected/disconnected."""
         m = self.match
-        if (
-            m is not None
-            and self.config.turn_seconds == 0
-            and m.phase in (Phase.BIDDING, Phase.PLAYING)
-            and m.turn == player.seat
-            and self.by_id(player.id) is player
-        ):
-            self._schedule_next()  # start / cancel the offline auto-move wait
+        if self.by_id(player.id) is player and m is not None:
+            if self.game.turn_seconds(self.config) == 0 and m.turn_seat == player.seat:
+                self._schedule_next()  # start / cancel the offline auto-move wait
+            elif self._window is not None and player.seat in self._window.seats:
+                self._schedule_next()  # offline during a concurrent step: counts as acted (auto) right away
         self._watch_host()
         await self.broadcast()
 
@@ -209,15 +203,17 @@ class Room:
         if self.match is not None:
             seat = player.seat if player else None
             game = self.match.view(seat)
-            for s in game["seats"]:
-                s["player_id"] = self.by_seat(s["seat"]).id
+            for s in game.get("seats") or []:
+                if isinstance(s, dict) and "seat" in s:
+                    s["player_id"] = self.by_seat(s["seat"]).id
             game["turn_deadline"] = int(self.turn_deadline * 1000) if self.turn_deadline else None
         return {
             "code": self.code,
+            "game_id": self.game.id,
             "me": player.id if player else None,
             "host_id": self.host_id,
             "status": self.status,
-            "config": self.config.to_dict(),
+            "config": self.game.config_to_dict(self.config),
             "players": [
                 {"id": p.id, "name": p.name, "seat": p.seat, "is_bot": p.is_bot, "user_id": p.user_id, "connected": p.connected}
                 for p in sorted(self.players, key=lambda p: p.seat)
@@ -254,6 +250,37 @@ class Room:
 
     # ------------------------------------------------------------ client messages
 
+    # ------------------------------------------------------------ ping / RTT
+
+    async def ping_loop(self, player: Player, ws: WebSocket) -> None:
+        """Run while `ws` is connected (the caller cancels it on disconnect)."""
+        await asyncio.sleep(PING_FIRST)
+        while ws in player.sockets:
+            t = int(time.time() * 1000)
+            sent = player.pings.setdefault(ws, {})
+            sent[t] = time.monotonic()
+            while len(sent) > PING_KEEP:
+                del sent[next(iter(sent))]
+            try:
+                await asyncio.wait_for(ws.send_json({"type": "ping", "t": t}), SEND_TIMEOUT)
+            except Exception:  # noqa: BLE001 - the receive loop notices the dead socket
+                return
+            await asyncio.sleep(PING_INTERVAL)
+
+    def pong(self, player: Player, ws: WebSocket, msg: dict) -> None:
+        """Platform-level `pong`: never reaches games; an invalid / unknown one is silently ignored."""
+        t = msg.get("t")
+        if isinstance(t, bool) or not isinstance(t, int):
+            return
+        sent_at = player.pings.get(ws, {}).pop(t, None)
+        if sent_at is None:
+            return
+        sample = min((time.monotonic() - sent_at) * 1000, MAX_RTT_MS)
+        player.rtt_ms = sample if player.rtt_ms is None else player.rtt_ms + RTT_ALPHA * (sample - player.rtt_ms)
+
+    def compensated_ms(self, player: Player, received_ms: float) -> float:
+        return received_ms - (player.rtt_ms or 0.0) / 2
+
     async def handle(self, player: Player, msg: dict, ws: WebSocket) -> None:
         """Never raises: any problem is logged and answered with {"type": "error"}."""
         try:
@@ -266,7 +293,11 @@ class Room:
                 pass
 
     async def _handle(self, player: Player, msg: dict, ws: WebSocket) -> None:
+        received_ms = time.time() * 1000  # before waiting for the lock
         kind = msg.get("type")
+        if kind == "pong":  # not activity, not a game message
+            self.pong(player, ws, msg)
+            return
         if kind == "react":
             sticker = msg.get("sticker")
             if not isinstance(sticker, str) or not (sticker in STICKERS or memes.is_valid_reaction_meme(sticker)):
@@ -282,7 +313,7 @@ class Room:
         async with self.lock:
             self.last_activity = time.time()
             try:
-                self._apply(player, kind, msg)
+                self._apply(player, kind, msg, at_ms=self.compensated_ms(player, received_ms))
             except GameError as e:
                 await ws.send_json({"type": "error", "message": str(e)})
                 return
@@ -295,12 +326,12 @@ class Room:
         if player.id != self.host_id:
             raise GameError("Лише хост може це зробити")
 
-    def _apply(self, player: Player, kind: str | None, msg: dict) -> None:
+    def _apply(self, player: Player, kind: str | None, msg: dict, at_ms: float | None = None) -> None:
         if kind == "set_config":
             self._require_host(player)
             if self.status != "lobby":
                 raise GameError("Налаштування змінюються лише в лобі")
-            self.config = MatchConfig.from_dict(msg.get("config"))  # validates type (dict) itself
+            self.config = self.game.config_from_dict(msg.get("config"))  # validates type (dict) itself
         elif kind == "add_bot":
             self._require_host(player)
             used = {p.name for p in self.players}
@@ -310,7 +341,7 @@ class Room:
             self._require_host(player)
             if self.status != "lobby":
                 raise GameError("Видаляти гравців можна лише в лобі")
-            target = self.by_id(_opt_str(msg.get("player_id")) or "")
+            target = self.by_id(opt_str(msg.get("player_id")) or "")
             if target is None or target.id == self.host_id:
                 raise GameError("Не можна видалити цього гравця")
             self.players.remove(target)
@@ -321,9 +352,10 @@ class Room:
             self._require_host(player)
             if self.status != "lobby":
                 raise GameError("Гра вже йде")
-            if not MIN_PLAYERS <= len(self.players) <= MAX_PLAYERS:
-                raise GameError(f"Потрібно {MIN_PLAYERS}–{MAX_PLAYERS} гравців")
-            self.match = ShantaMatch(len(self.players), self.config)
+            lo, hi = self.game.min_players, self.game.max_players
+            if not lo <= len(self.players) <= hi:
+                raise GameError(f"Потрібно {lo}–{hi} гравців")
+            self.match = self.game.create_match(len(self.players), self.config)
             self.started_at = utcnow()
             self.saved = False
         elif kind == "back_to_lobby":
@@ -331,31 +363,13 @@ class Room:
             if self.status != "finished":
                 raise GameError("Гра ще не завершена")
             self.match = None
-        elif kind == "bid":
-            self._game().bid(player.seat, _strict_int(msg.get("value")))
-        elif kind == "play":
-            card = msg.get("card")
-            mode = _opt_str(msg.get("seven_mode"))
-            suit = _opt_str(msg.get("declared_suit"))
-            try:
-                parsed = Card.parse(card) if isinstance(card, str) else None
-            except ValueError:
-                parsed = None
-            if parsed is None:
-                raise GameError("Некоректна карта")
-            try:
-                seven = SevenMode(mode) if mode else None
-                declared = Suit(suit) if suit else None
-            except ValueError as e:
-                raise GameError("Некоректний режим 7♠ або масть") from e
-            self._game().play(player.seat, parsed, seven, declared)
+        elif isinstance(kind, str) and kind in self.game.message_types:
+            if self.match is None:
+                raise GameError("Гра не почалась")
+            at = time.time() * 1000 if at_ms is None else at_ms
+            self.match.apply(player.seat, msg, at_ms=at)  # the game parses + validates its own messages
         else:
             raise GameError("Невідомий тип повідомлення")
-
-    def _game(self) -> ShantaMatch:
-        if self.match is None:
-            raise GameError("Гра не почалась")
-        return self.match
 
     # ------------------------------------------------------------ automation
 
@@ -378,25 +392,60 @@ class Room:
         self._cancel_pending()
         self.turn_deadline = None
         m = self.match
-        if m is None or m.phase is Phase.FINISHED:
+        if m is None or m.finished:
+            self._window = None
             return
-        if m.phase is Phase.TRICK_COMPLETE:
-            self._later(TRICK_PAUSE, m.advance)
-        elif m.phase is Phase.DEAL_COMPLETE:
-            self._later(DEAL_PAUSE, m.advance)
-        elif m.turn is not None:
-            seat = m.turn
+        step = m.next_step()
+        if step.kind != "concurrent":
+            self._window = None
+        if step.kind == "pause":
+            self._later(step.delay, lambda at: m.advance())
+        elif step.kind == "turn" and step.seat is not None:
+            seat = step.seat
             current = self.by_seat(seat)
+            turn_seconds = self.game.turn_seconds(self.config)
             if current.is_bot:
-                self._later(self._rng.uniform(*BOT_DELAY), lambda: bot_action(m, seat, self._rng))
-            elif self.config.turn_seconds > 0:
-                self.turn_deadline = time.time() + self.config.turn_seconds
-                self._later(self.config.turn_seconds, lambda: m.auto_action(seat))
+                self._later(self._rng.uniform(*BOT_DELAY), lambda at: m.bot_action(seat, self._rng, at_ms=at))
+            elif turn_seconds > 0:
+                self.turn_deadline = time.time() + turn_seconds
+                self._later(turn_seconds, lambda at: m.auto_action(seat, at_ms=at))
             elif not current.connected:  # timer off, player offline: play for them (rules §9)
                 self.turn_deadline = time.time() + OFFLINE_AUTO_SECONDS
-                self._later(OFFLINE_AUTO_SECONDS, lambda: m.auto_action(seat))
+                self._later(OFFLINE_AUTO_SECONDS, lambda at: m.auto_action(seat, at_ms=at))
+        elif step.kind == "concurrent":
+            self._schedule_concurrent(m, step)
 
-    def _later(self, delay: float, action: Callable[[], None]) -> None:
+    def _schedule_concurrent(self, m: Match, step: Step) -> None:
+        """Several seats may act at once: schedule the earliest due per-seat action (see `Step`)."""
+        now = time.time()
+        w = self._window
+        if w is None or w.key != step.key:
+            w = self._window = _Window(step.key, now)
+        w.seats = step.seats
+        turn_seconds = self.game.turn_seconds(self.config)
+        due: list[tuple[float, int, Literal["bot", "auto"]]] = []
+        for seat in step.seats:
+            p = self.by_seat(seat)
+            if p.is_bot:
+                if seat not in w.bot_due:
+                    w.bot_due[seat] = w.started + self._rng.uniform(*step.bot_delay)
+                due.append((w.bot_due[seat], seat, "bot"))
+            elif not p.connected:  # offline: acts (e.g. "slaps last") right away
+                due.append((now, seat, "auto"))
+            elif turn_seconds > 0:
+                due.append((w.started + turn_seconds, seat, "auto"))
+        if turn_seconds > 0 and any(not self.by_seat(s).is_bot for s in step.seats):
+            self.turn_deadline = w.started + turn_seconds
+        if not due:
+            return
+        when, seat, kind = min(due)
+        if kind == "bot":
+            self._later(max(0.0, when - now), lambda at: m.bot_action(seat, self._rng, at_ms=at))
+        else:
+            self._later(max(0.0, when - now), lambda at: m.auto_action(seat, at_ms=at))
+
+    def _later(self, delay: float, action: Callable[[float], None]) -> None:
+        """Run `action(now_ms)` after `delay` under the lock, unless superseded by a newer schedule."""
         async def run() -> None:
             await asyncio.sleep(delay)
             async with self.lock:
@@ -404,7 +453,7 @@ class Room:
                     return  # superseded
                 self._task = None
                 try:
-                    action()
+                    action(time.time() * 1000)
                 except GameError:
                     log.exception("automatic action failed in room %s", self.code)
                 await self._changed()
@@ -424,6 +473,16 @@ class Room:
             self._host_task = None
 
 
+@dataclass
+class _Window:
+    """State of one `concurrent` step, kept across reschedules while `key` is unchanged."""
+
+    key: object
+    started: float  # unix seconds
+    bot_due: dict[int, float] = field(default_factory=dict)  # seat -> unix seconds
+    seats: tuple[int, ...] = ()
+
+
 class RoomManager:
     def __init__(self) -> None:
         self.rooms: dict[str, Room] = {}
@@ -434,8 +493,8 @@ class RoomManager:
             if code not in self.rooms:
                 return code
 
-    def create(self) -> Room:
-        room = Room(self._new_code())
+    def create(self, game: GameModule | None = None) -> Room:
+        room = Room(self._new_code(), game)
         self.rooms[room.code] = room
         return room
 

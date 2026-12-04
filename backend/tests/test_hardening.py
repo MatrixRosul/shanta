@@ -345,7 +345,7 @@ def test_host_only_actions_and_close_codes(client):
 
 def test_join_finished_room_message():
     room = rooms.Room("ABCDE")
-    room.match = SimpleNamespace(phase=Phase.FINISHED)
+    room.match = SimpleNamespace(finished=True)
     with pytest.raises(GameError, match="завершилась"):
         room.add_player("x")
 

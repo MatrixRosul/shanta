@@ -1,11 +1,12 @@
 import { motion } from 'motion/react'
-import type { GamePlayer, GameSummary, ModeType } from '../../protocol'
+import type { ReactNode } from 'react'
+import type { GamePlayer, GameSummary } from '../../protocol'
 import { fmtScore, fmtWhen, plural } from '../../lib/format'
 import { navigate } from '../../lib/router'
 import { Avatar } from '../ui/Avatar'
 import { avatarKey } from '../../lib/avatar'
 import { CountUp } from '../ui/CountUp'
-import { MODES, ModeIcon } from '../modes'
+import { GameBadge, GameSummaryChips } from '../games/GameBadge'
 
 const MEDAL = ['var(--color-accent)', 'var(--color-ava-2)', 'var(--color-ava-3)']
 
@@ -34,18 +35,6 @@ export function PlaceBadge({ place, size = 40 }: { place: number; size?: number 
         {place}
       </text>
     </svg>
-  )
-}
-
-export function ModeIcons({ modes, size = 16 }: { modes: ModeType[]; size?: number }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      {modes.map((m) => (
-        <span key={m} className="grid place-items-center rounded-md p-[3px]" style={{ color: MODES[m].tint, background: `color-mix(in srgb, ${MODES[m].tint} 12%, transparent)` }} title={MODES[m].label}>
-          <ModeIcon mode={m} size={size} title={MODES[m].label} />
-        </span>
-      ))}
-    </span>
   )
 }
 
@@ -83,7 +72,9 @@ export function GameRow({ g, index = 0 }: { g: GameSummary; index?: number }) {
             <span className="ml-1.5 text-xs font-semibold text-fg/60">з {g.players_count}</span>
           </div>
           <div className="mt-0.5 truncate text-xs text-fg-muted">
-            {fmtWhen(g.finished_at)} · {g.deals_total} {plural(g.deals_total, 'роздача', 'роздачі', 'роздач')}
+            {fmtWhen(g.finished_at)}
+            {/* games without rounds (Говно) report deals_total = 0 */}
+            {g.deals_total > 0 && ` · ${g.deals_total} ${plural(g.deals_total, 'роздача', 'роздачі', 'роздач')}`}
           </div>
         </div>
         <div className="text-right">
@@ -92,7 +83,10 @@ export function GameRow({ g, index = 0 }: { g: GameSummary; index?: number }) {
         </div>
       </div>
       <div className="mt-2.5 flex items-center justify-between gap-2">
-        <ModeIcons modes={g.modes} size={15} />
+        <span className="flex min-w-0 items-center gap-2">
+          <GameBadge id={g.game_id} size="xs" />
+          <GameSummaryChips game={g} size={15} />
+        </span>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="text-fg/40" aria-hidden>
           <path d="m9 6 6 6-6 6" />
         </svg>
@@ -144,5 +138,28 @@ function CountUpDec({ value, delay }: { value: number; delay: number }) {
       <CountUp value={Math.floor(value)} delay={delay} />
       <span>,{Math.round((value % 1) * 10)}</span>
     </span>
+  )
+}
+
+/** A titled block of a detail page (finished game, game page). */
+export function Section({ title, aside, children, className = 'mt-7' }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={className}>
+      <div className="mb-2.5 flex items-baseline justify-between gap-3 px-1">
+        <h2 className="font-display text-lg font-extrabold text-fg">{title}</h2>
+        {aside && <span className="text-sm text-fg/60">{aside}</span>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** Label / value row inside a glass list (`divide-y`). */
+export function DetailRow({ a, b }: { a: ReactNode; b: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2.5">
+      <span className="text-fg-muted">{a}</span>
+      <span className="text-right font-semibold text-fg">{b}</span>
+    </div>
   )
 }

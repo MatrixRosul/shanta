@@ -2,6 +2,9 @@ import { MotionConfig } from 'motion/react'
 import { lazy, Suspense, useEffect } from 'react'
 import { matchRoute, navigate, usePath } from './lib/router'
 import { Home } from './screens/Home'
+// Eager (tiny): the catalog tile morphs into this page via shared layoutIds, which needs both in the same commit.
+import { GamePage } from './screens/GamePage'
+import { PLATFORM_NAME } from './lib/brand'
 import { Toasts } from './components/ui/Toasts'
 import { ConnectionBanner } from './components/ui/ConnectionBanner'
 import { MOCK_ENABLED } from './api/config'
@@ -46,6 +49,11 @@ export function App() {
     } else if (token && route.name === 'login') navigate('/', true)
   }, [needLogin, token, route.name, path])
 
+  // Platform pages carry the platform name; a game page / room sets its own title.
+  useEffect(() => {
+    if (route.name !== 'room' && route.name !== 'play') document.title = PLATFORM_NAME
+  }, [route.name])
+
   // Refresh the profile (and validate the token: a 401 sends us to login).
   useEffect(() => {
     if (!token) return
@@ -89,6 +97,8 @@ export function App() {
           <ProfileScreen />
         ) : route.name === 'game' ? (
           <GameDetailScreen key={route.id} id={route.id} />
+        ) : route.name === 'play' ? (
+          <GamePage key={route.gameId} gameId={route.gameId} />
         ) : (
           <Home />
         )}

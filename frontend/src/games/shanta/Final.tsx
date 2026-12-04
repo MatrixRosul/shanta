@@ -1,17 +1,17 @@
-import { fmtScore } from '../lib/format'
+import { fmtScore } from '../../lib/format'
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
-import { avatarKey } from '../lib/avatar'
-import type { RoomState } from '../protocol'
-import { mySeatOf, useGame } from '../store/game'
-import { navigate } from '../lib/router'
-import { getBackend } from '../api'
-import { Button } from '../components/ui/Button'
-import { Avatar } from '../components/ui/Avatar'
-import { Sheet } from '../components/ui/Sheet'
-import { Scoreboard } from '../components/Scoreboard'
-import { SUIT_PATHS } from '../components/cards/SuitIcon'
-import type { Suit } from '../protocol'
+import { avatarKey } from '../../lib/avatar'
+import type { ShantaRoom } from './protocol'
+import { mySeatOf, useGame } from '../../store/game'
+import { navigate } from '../../lib/router'
+import { getBackend } from '../../api'
+import { Button } from '../../components/ui/Button'
+import { Avatar } from '../../components/ui/Avatar'
+import { Sheet } from '../../components/ui/Sheet'
+import { Scoreboard } from './Scoreboard'
+import { SUIT_PATHS } from '../../components/cards/SuitIcon'
+import type { Suit } from '../../protocol'
 
 const CONFETTI = ['var(--color-accent)', 'var(--color-ava-2)', 'var(--color-ava-3)', 'var(--color-ava-4)', 'var(--color-ava-6)', 'var(--color-accent-hi)']
 
@@ -65,7 +65,7 @@ function Confetti() {
   )
 }
 
-export function FinalScreen({ room }: { room: RoomState }) {
+export function FinalScreen({ room }: { room: ShantaRoom }) {
   const game = room.game
   const send = useGame((s) => s.send)
   const [scores, setScores] = useState(false)
@@ -202,7 +202,7 @@ export function FinalScreen({ room }: { room: RoomState }) {
 /** The saved game for this room (it is stored when the match finishes), or the profile if not found yet. */
 async function openInProfile(code: string) {
   try {
-    const r = await (await getBackend()).myGames(5, 0)
+    const r = await (await getBackend()).myGames(5, 0, 'shanta')
     const g = r.items.find((x) => x.code.toUpperCase() === code.toUpperCase())
     navigate(g ? `/games/${encodeURIComponent(g.id)}` : '/me')
   } catch {

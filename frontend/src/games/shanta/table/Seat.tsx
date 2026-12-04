@@ -1,12 +1,13 @@
-import { fmtScore } from '../../lib/format'
+import { fmtScore } from '../../../lib/format'
 import { AnimatePresence, motion } from 'motion/react'
-import type { PlayerInfo, SeatView } from '../../protocol'
-import { Avatar } from '../ui/Avatar'
-import { CardBack } from '../cards/CardBack'
+import type { PlayerInfo } from '../../../protocol'
+import type { SeatView } from '../protocol'
+import { Avatar } from '../../../components/ui/Avatar'
+import { CardBack } from '../../../components/cards/CardBack'
 import { BidBadge } from './BidBadge'
-import { TurnRing } from './TurnRing'
+import { TurnRing } from '../../../components/table/TurnRing'
 import { TakenPile } from './TakenPile'
-import { avatarKey } from '../../lib/avatar'
+import { avatarKey } from '../../../lib/avatar'
 
 interface Props {
   player: PlayerInfo | undefined

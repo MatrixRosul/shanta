@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from 'motion/react'
-import type { GameView, PlayerInfo } from '../../protocol'
+import type { PlayerInfo } from '../../../protocol'
+import type { GameView } from '../protocol'
 import { ModeIcon } from '../modes'
-import { MODE_NAME, modeHasBids } from '../../lib/cards'
-import { CountUp } from '../ui/CountUp'
-import { Avatar } from '../ui/Avatar'
-import { avatarKey } from '../../lib/avatar'
+import { MODE_NAME, modeHasBids } from '../cards'
+import { CountUp } from '../../../components/ui/CountUp'
+import { Avatar } from '../../../components/ui/Avatar'
+import { avatarKey } from '../../../lib/avatar'
 
 interface Props {
   game: GameView

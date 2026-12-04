@@ -23,7 +23,8 @@ from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import AuthSession, GamePlayer, User, get_session, utcnow
+from app.db import AuthSession, Game, GamePlayer, User, get_session, utcnow
+from games.registry import DEFAULT_GAME, GAMES
 
 router = APIRouter(prefix="/api")
 _hasher = PasswordHasher()
@@ -251,19 +252,18 @@ def _half_up(value, quantum: str) -> Decimal:
     return Decimal(str(value)).quantize(Decimal(quantum), ROUND_HALF_UP)
 
 
-async def user_stats(session: AsyncSession, user_id: str) -> dict:
+def _stat_columns():
     gp = GamePlayer
-    count, wins, best, avg_score, avg_place = (
-        await session.execute(
-            select(
-                func.count(gp.id),
-                func.coalesce(func.sum(case((gp.place == 1, 1), else_=0)), 0),
-                func.max(gp.score),
-                func.avg(gp.score),
-                func.avg(gp.place),
-            ).where(gp.user_id == user_id)
-        )
-    ).one()
+    return (
+        func.count(gp.id),
+        func.coalesce(func.sum(case((gp.place == 1, 1), else_=0)), 0),
+        func.max(gp.score),
+        func.avg(gp.score),
+        func.avg(gp.place),
+    )
+
+
+def _stats(count, wins, best, avg_score, avg_place) -> dict:
     return {
         "games_played": int(count),
         "wins": int(wins),
@@ -274,9 +274,35 @@ async def user_stats(session: AsyncSession, user_id: str) -> dict:
     }
 
 
+async def user_stats(session: AsyncSession, user_id: str) -> dict:
+    """All games together."""
+    row = (await session.execute(select(*_stat_columns()).where(GamePlayer.user_id == user_id))).one()
+    return _stats(*row)
+
+
+async def user_stats_by_game(session: AsyncSession, user_id: str) -> dict[str, dict]:
+    """Every registered game (zeros when never played) + any other game found in the user's history."""
+    rows = (
+        await session.execute(
+            select(Game.game_type, *_stat_columns())
+            .join(Game, Game.id == GamePlayer.game_id)
+            .where(GamePlayer.user_id == user_id)
+            .group_by(Game.game_type)
+        )
+    ).all()
+    out = {gid: _stats(0, 0, None, None, None) for gid in GAMES}
+    for game_type, *cols in rows:
+        out[game_type or DEFAULT_GAME] = _stats(*cols)
+    return out
+
+
 @router.get("/me")
 async def me(user: CurrentUser, session: Session) -> dict:
-    return {"user": user.public(), "stats": await user_stats(session, user.id)}
+    return {
+        "user": user.public(),
+        "stats": await user_stats(session, user.id),
+        "stats_by_game": await user_stats_by_game(session, user.id),
+    }
 
 
 @router.patch("/me")

@@ -11,7 +11,7 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, select
+from sqlalchemy import JSON, Boolean, Connection, DateTime, ForeignKey, Integer, String, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -64,6 +64,8 @@ class Game(Base):
     __tablename__ = "games"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     code: Mapped[str] = mapped_column(String(8))
+    # games.registry id; rows from before the platform (v3) are migrated to "shanta"
+    game_type: Mapped[str] = mapped_column(String(32), default="shanta", server_default="shanta", index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     players_count: Mapped[int] = mapped_column(Integer)
@@ -141,6 +143,15 @@ async def init_db(url: str | None = None) -> None:
     _sessionmaker = async_sessionmaker(_engine, expire_on_commit=False)
     async with _engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_migrate)
+
+
+def _migrate(conn: Connection) -> None:
+    """Idempotent column additions that `create_all` can't do on existing tables (SQLite + PostgreSQL)."""
+    cols = {c["name"] for c in inspect(conn).get_columns("games")}
+    if "game_type" not in cols:
+        conn.execute(text("ALTER TABLE games ADD COLUMN game_type VARCHAR(32) NOT NULL DEFAULT 'shanta'"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_games_game_type ON games (game_type)"))
 
 
 async def close_db() -> None:

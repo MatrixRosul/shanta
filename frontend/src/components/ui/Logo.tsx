@@ -1,7 +1,9 @@
 import { SuitIcon } from '../cards/SuitIcon'
 import { alpha } from '../../lib/theme'
+import { PLATFORM_NAME } from '../../lib/brand'
 
-export function Logo({ size = 56, heading = true }: { size?: number; heading?: boolean }) {
+/** Wordmark with the four suits above it. Defaults to the platform name; a game passes its own title. */
+export function Logo({ size = 56, heading = true, title = PLATFORM_NAME }: { size?: number; heading?: boolean; title?: string }) {
   const Tag = heading ? 'h1' : 'div'
   return (
     <div className="flex flex-col items-center">
@@ -14,7 +16,7 @@ export function Logo({ size = 56, heading = true }: { size?: number; heading?: b
         className="font-display font-black leading-none text-accent"
         style={{ fontSize: size, letterSpacing: '0.03em', textShadow: `0 6px 30px ${alpha('accent', 25)}` }}
       >
-        Шанта
+        {title}
       </Tag>
     </div>
   )

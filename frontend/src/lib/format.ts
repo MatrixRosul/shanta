@@ -60,3 +60,7 @@ export function fmtDuration(fromIso: string, toIso: string): string {
   const m = Math.max(1, Math.round((new Date(toIso).getTime() - new Date(fromIso).getTime()) / 60000))
   return m < 60 ? `${m} хв` : `${Math.floor(m / 60)} год ${m % 60 ? `${m % 60} хв` : ''}`.trim()
 }
+
+/** «2–6 гравців» / «4 гравці». */
+export const playersLabel = (min: number, max: number) =>
+  `${min === max ? max : `${min}–${max}`} ${plural(max, 'гравець', 'гравці', 'гравців')}`

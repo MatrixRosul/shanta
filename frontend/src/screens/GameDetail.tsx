@@ -1,16 +1,14 @@
 import { motion } from 'motion/react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { ApiError, getBackend } from '../api'
 import type { GameDetail, GamePlayer } from '../protocol'
-import { fmtDuration, fmtScore, fmtWhen, plural } from '../lib/format'
+import { fmtDuration, fmtScore, fmtWhen } from '../lib/format'
 import { Avatar } from '../components/ui/Avatar'
 import { avatarKey } from '../lib/avatar'
 import { Button } from '../components/ui/Button'
 import { CountUp } from '../components/ui/CountUp'
-import { Roadmap } from '../components/Roadmap'
-import { ScoreTable } from '../components/Scoreboard'
-import { ModeIcons, PlaceBadge, placeLabel } from '../components/profile'
-import { MODES } from '../components/modes'
+import { PlaceBadge, placeLabel } from '../components/profile'
+import { getGameClient } from '../games/registry'
 import { navigate } from '../lib/router'
 import { PageHeader } from '../components/ui/PageHeader'
 
@@ -50,7 +48,7 @@ export function GameDetailScreen({ id }: { id: string }) {
         title={g ? `Партія ${g.code}` : 'Партія'}
         back="/me"
         container={PAGE}
-        subtitle={g ? `${fmtWhen(g.finished_at)} · ${fmtDuration(g.started_at, g.finished_at)}` : undefined}
+        subtitle={g ? `${getGameClient(g.game_id)?.title ?? g.game_id} · ${fmtWhen(g.finished_at)} · ${fmtDuration(g.started_at, g.finished_at)}` : undefined}
         right={
           g && (
             <span className="flex shrink-0 items-center gap-1.5 text-sm font-semibold text-fg lg:text-[15px]">
@@ -82,60 +80,20 @@ export function GameDetailScreen({ id }: { id: string }) {
 }
 
 function Detail({ g }: { g: GameDetail }) {
-  const columns = [...g.players]
-    .sort((a, b) => a.seat - b.seat)
-    .map((p) => ({ seat: p.seat, id: avatarKey(p), name: p.name, score: p.score, bot: p.is_bot, me: p.is_me }))
-  const cfg = g.config
+  const client = getGameClient(g.game_id)
   return (
     <>
       <Podium players={g.players} />
-
-      <Section title="Карта партії" aside={`${g.deals_total} ${plural(g.deals_total, 'роздача', 'роздачі', 'роздач')}`}>
-        <Roadmap schedule={g.schedule} history={g.history} mySeat={g.my_seat} finished variant="full" />
-      </Section>
-
-      <Section title="Таблиця очок">
-        <div className="sheet -mx-1 rounded-panel px-5 py-4">
-          <ScoreTable columns={columns} history={g.history} />
-        </div>
-      </Section>
-
-      <Section title="Налаштування">
-        <div className="glass divide-y divide-line/5 rounded-panel px-4 text-sm">
-          <Row a="Режими" b={<ModeIcons modes={g.modes} size={16} />} />
-          <Row a="Порядок" b={g.modes.map((m) => MODES[m].label).join(' → ')} />
-          <Row a="Пік у Стандарті" b={cfg.max_deal_repeats === 'per_player' ? `кожен гравець (×${g.players_count})` : 'один раз'} />
-          <Row
-            a="Роздач у додаткових режимах"
-            b={cfg.extra_mode_deals === 'per_player' ? `кожен гравець (×${g.players_count})` : cfg.extra_mode_deals === 1 ? 'один раз' : cfg.extra_mode_deals}
-          />
-          <Row a="Множник Тьомки" b={`×${cfg.dark_multiplier}`} />
-          <Row a="Час на хід" b={cfg.turn_seconds ? `${cfg.turn_seconds} с` : 'без обмеження'} />
-          <Row a="Гравців" b={g.players_count} />
-        </div>
-      </Section>
+      {client ? (
+        <Suspense fallback={<div className="glass mt-7 h-52 animate-pulse rounded-panel opacity-60 motion-reduce:animate-none" />}>
+          <client.HistoryDetail game={g} />
+        </Suspense>
+      ) : (
+        <p className="glass mt-7 rounded-panel p-5 text-center text-sm text-fg-muted">
+          Деталі цієї гри покаже новіша версія застосунку — онови сторінку.
+        </p>
+      )}
     </>
-  )
-}
-
-function Section({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
-  return (
-    <section className="mt-7">
-      <div className="mb-2.5 flex items-baseline justify-between px-1">
-        <h2 className="font-display text-lg font-extrabold text-fg">{title}</h2>
-        {aside && <span className="text-sm text-fg/60">{aside}</span>}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-function Row({ a, b }: { a: string; b: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3 py-2.5">
-      <span className="text-fg-muted">{a}</span>
-      <span className="text-right font-semibold text-fg">{b}</span>
-    </div>
   )
 }
 

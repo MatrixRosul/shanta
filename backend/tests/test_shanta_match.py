@@ -238,3 +238,38 @@ def test_my_last_trick_is_private_and_only_the_latest():
     assert m.view(None)["my_last_trick"] is None  # spectators see nothing
     m._start_deal(1)
     assert all(m.view(s)["my_last_trick"] is None for s in range(3))  # reset each deal
+
+
+def test_max_cards_caps_schedule():
+    from games.shanta.match import GameError, MatchConfig, deal_schedule
+
+    cfg = MatchConfig.from_dict({"modes": ["standard", "plus"], "max_cards": 5, "max_deal_repeats": "once", "extra_mode_deals": 2})
+    sizes = [d.hand_size for d in deal_schedule(cfg, 4)]
+    assert sizes == [1, 2, 3, 4, 5, 4, 3, 2, 1, 5, 5]
+    # a cap above 36 // N has no effect
+    big = MatchConfig.from_dict({"modes": ["standard"], "max_cards": 18, "max_deal_repeats": "once"})
+    assert max(d.hand_size for d in deal_schedule(big, 4)) == 9
+    assert MatchConfig.from_dict({}).max_cards is None
+    assert MatchConfig.from_dict({"max_cards": None}).to_dict()["max_cards"] is None
+    for bad in (0, 19, 2.5, True, "5"):
+        try:
+            MatchConfig.from_dict({"max_cards": bad})
+        except GameError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_max_cards_full_match_plays_through():
+    from games.shanta.match import Phase
+
+    cfg = MatchConfig.from_dict({"max_cards": 3, "max_deal_repeats": "once", "extra_mode_deals": 1})
+    m = ShantaMatch(4, cfg, rng=random.Random(3))
+    assert max(d.hand_size for d in m.schedule) == 3
+    for _ in range(20000):
+        if m.phase is Phase.FINISHED:
+            break
+        if m.phase in (Phase.BIDDING, Phase.PLAYING):
+            m.auto_action(m.turn)
+        else:
+            m.advance()
+    assert m.phase is Phase.FINISHED

@@ -53,6 +53,11 @@ export function connectSocket(code: string, token: string, h: ConnectionHandlers
       } catch {
         return
       }
+      // Latency probe: echo right away (the server halves the RTT to compensate reaction games), never store it.
+      if (msg.type === 'ping') {
+        if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: 'pong', t: msg.t }))
+        return
+      }
       h.onMessage(msg)
     }
     sock.onclose = (ev) => {

@@ -1,9 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react'
-import type { GameView } from '../../protocol'
-import { MODE_NAME, modeHasBids, SUIT_NAME } from '../../lib/cards'
-import { SuitIcon } from '../cards/SuitIcon'
+import type { GameView } from '../protocol'
+import { SUIT_NAME } from '../../../lib/cards'
+import { MODE_NAME, modeHasBids } from '../cards'
+import { SuitIcon } from '../../../components/cards/SuitIcon'
 import { ModeIcon } from '../modes'
-import { plural } from '../../lib/format'
+import { plural } from '../../../lib/format'
 
 interface Props {
   game: GameView

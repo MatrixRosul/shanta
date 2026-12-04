@@ -1,9 +1,11 @@
 import { motion } from 'motion/react'
-import type { LegalPlay, Suit } from '../../protocol'
-import { sevenHint, SUIT_NAME, SUITS } from '../../lib/cards'
-import { Sheet } from '../ui/Sheet'
-import { SuitIcon } from '../cards/SuitIcon'
-import { PlayingCard } from '../cards/PlayingCard'
+import type { Suit } from '../../../protocol'
+import type { LegalPlay } from '../protocol'
+import { SUIT_NAME, SUITS } from '../../../lib/cards'
+import { sevenHint } from '../cards'
+import { Sheet } from '../../../components/ui/Sheet'
+import { SuitIcon } from '../../../components/cards/SuitIcon'
+import { PlayingCard } from '../../../components/cards/PlayingCard'
 
 interface Props {
   options: LegalPlay[] | null

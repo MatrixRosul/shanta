@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { hashUnit } from '../../lib/cards'
-import { CardBack } from '../cards/CardBack'
+import { hashUnit } from '../../../lib/cards'
+import { CardBack } from '../../../components/cards/CardBack'
 import { BUMP_DELAY } from './BidBadge'
 
 const MAX = 6

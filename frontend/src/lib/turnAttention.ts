@@ -25,8 +25,6 @@ export function useUrgency(active: boolean, deadline: number | null, totalSecond
   return u
 }
 
-const TITLE = '● Твій хід · Шанта'
-
 /**
  * Fires side effects once per transition into my turn (`active` false → true).
  * Returns a counter that changes on every new turn (handy as an animation key).
@@ -55,14 +53,16 @@ export function useTurnAttention(active: boolean): number {
     const away = document.hidden || !document.hasFocus()
     if (!away) return
     const oldTitle = document.title
-    document.title = TITLE
+    // The room sets «<game> · <code>» as the title; prefix it so the tab still says which game it is.
+    const title = `● Твій хід · ${oldTitle}`
+    document.title = title
     const restoreIcon = setFaviconDot()
     const back = () => {
       if (document.hidden || !document.hasFocus()) return
       cleanup()
     }
     const cleanup = () => {
-      if (document.title === TITLE) document.title = oldTitle
+      if (document.title === title) document.title = oldTitle
       restoreIcon()
       window.removeEventListener('focus', back)
       document.removeEventListener('visibilitychange', back)

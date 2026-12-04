@@ -1,5 +1,7 @@
 import type {
   AuthResponse,
+  CatalogGame,
+  GameId,
   ClientMessage,
   GameDetail,
   GamesPage,
@@ -32,14 +34,17 @@ export interface Backend {
   logout(): Promise<{ ok: boolean }>
   me(): Promise<MeResponse>
   updateMe(display_name: string): Promise<{ user: User }>
-  myGames(limit?: number, offset?: number): Promise<GamesPage>
+  /** `gameId` → only that game's matches (v3). */
+  myGames(limit?: number, offset?: number, gameId?: GameId): Promise<GamesPage>
   game(id: string): Promise<GameDetail>
   memes(): Promise<Meme[]>
   myRooms(): Promise<ActiveRoom[]>
   /** Image bytes of a meme (`url` from `memes()`), fetched with auth. */
   memeImage(url: string): Promise<Blob>
-  /** Player name = the account's display_name (v2). */
-  createRoom(): Promise<SessionResponse>
+  /** v3: every game the server knows (no auth needed). */
+  catalog(): Promise<CatalogGame[]>
+  /** Player name = the account's display_name (v2); the room plays `gameId` (v3). */
+  createRoom(gameId: GameId): Promise<SessionResponse>
   joinRoom(code: string): Promise<SessionResponse>
   getRoom(code: string): Promise<RoomInfo>
   connect(code: string, token: string, handlers: ConnectionHandlers): Connection

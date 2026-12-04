@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { PlayingCard } from '../cards/PlayingCard'
-import type { ModeType } from '../../protocol'
+import { PlayingCard } from '../../../components/cards/PlayingCard'
+import type { ModeType } from '../protocol'
 import { MODES, ModeIcon } from '../modes'
 
 function H({ children }: { children: ReactNode }) {

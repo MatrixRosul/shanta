@@ -1,21 +1,13 @@
-// Typed mirror of docs/protocol.md (v1). Keep in sync with the server.
+// Typed mirror of docs/protocol.md (v3 — card games platform). Keep in sync with the server.
+// Platform-wide types only; each game keeps its own part next to its code (e.g. games/shanta/protocol.ts).
+
+/** Id of a game module: "shanta" (more later). Backend: backend/games/<id>/, frontend: src/games/<id>/. */
+export type GameId = string
 
 export type Suit = 'H' | 'D' | 'C' | 'S'
 /** Rank + suit, e.g. "6H", "10D", "QS", "AC". */
 export type CardCode = string
-export type SevenMode = 'lead_high_trump' | 'lead_high_suit' | 'lead_low_suit' | 'take' | 'dump'
-export type ModeType = 'standard' | 'no_trump' | 'plus' | 'minus' | 'dark'
 export type RoomStatus = 'lobby' | 'playing' | 'finished'
-export type Phase = 'bidding' | 'playing' | 'trick_complete' | 'deal_complete' | 'finished'
-
-export interface MatchConfig {
-  modes: ModeType[]
-  max_deal_repeats: 'once' | 'per_player'
-  /** Deals in every extra mode: 1..12, or one per player. */
-  extra_mode_deals: number | 'per_player'
-  dark_multiplier: number
-  turn_seconds: number
-}
 
 export interface PlayerInfo {
   id: string
@@ -27,87 +19,32 @@ export interface PlayerInfo {
   user_id: string | null
 }
 
-export interface SeatView {
-  seat: number
-  player_id: string
-  bid: number | null
-  taken: number
-  card_count: number
-  score: number
-}
-
-export interface TrickEntry {
-  seat: number
-  card: CardCode
-  seven_mode: SevenMode | null
-  declared_suit: Suit | null
-}
-
-export interface LegalPlay {
-  card: CardCode
-  seven_mode: SevenMode | null
-  declared_suit: Suit | null
-}
-
-export interface HistoryResult {
-  seat: number
-  bid: number | null
-  taken: number
-  points: number
-  total: number
-}
-
-export interface HistoryEntry {
-  deal_index: number
-  mode: ModeType
-  hand_size: number
-  trump: Suit | null
-  results: HistoryResult[]
-}
-
-export interface GameView {
-  phase: Phase
-  deal_index: number
-  deals_total: number
-  /** Whole match plan; schedule[deal_index] is the current deal. */
-  schedule: { mode: ModeType; hand_size: number }[]
-  mode: ModeType
-  hand_size: number
-  first_seat: number
-  trump: Suit | null
-  trump_card: CardCode | null
-  turn_seat: number | null
-  turn_deadline: number | null
-  hand: CardCode[]
-  hand_hidden: boolean
-  seats: SeatView[]
-  trick: TrickEntry[]
-  /** Only for the viewer: their own most recent taken trick in this deal (rules §6.1.6); reset every deal. */
-  my_last_trick: TrickEntry[] | null
-  trick_winner_seat: number | null
-  allowed_bids: number[] | null
-  legal_plays: LegalPlay[] | null
-  history: HistoryEntry[]
-  winners: number[] | null
-}
-
-export interface RoomState {
+/**
+ * A room. `G` (the in-game view) and `C` (match config) depend on `game_id`; platform code leaves them
+ * `unknown`, each game narrows them (Shanta: `ShantaRoom`).
+ */
+export interface RoomState<G = unknown, C = unknown> {
   code: string
+  /** v3: which game the room plays (never changes). */
+  game_id: GameId
   /** My player id. On the wire it may be null (`RoomStateWire`); the store never keeps such a state. */
   me: string
   host_id: string
   status: RoomStatus
-  config: MatchConfig
+  config: C
   players: PlayerInfo[]
-  game: GameView | null
+  /** null in the lobby. */
+  game: G | null
   /** Server wall clock (unix ms) when this state was sent — used to correct clock skew for
    *  `turn_deadline`. Optional: older servers / the mock may omit it. */
   server_now?: number
 }
 
-/** RoomState exactly as the server sends it: `me` is null for a viewer without a seat. */
-export interface RoomStateWire extends Omit<RoomState, 'me'> {
+/** RoomState exactly as the server sends it: `me` is null for a viewer without a seat;
+ *  `game_id` may be missing on a pre-v3 server (→ "shanta"). */
+export interface RoomStateWire extends Omit<RoomState, 'me' | 'game_id'> {
   me: string | null
+  game_id?: GameId
 }
 
 // ---- REST ----
@@ -115,12 +52,27 @@ export interface SessionResponse {
   code: string
   player_id: string
   token: string
+  /** v3: returned by `POST /api/rooms`. */
+  game_id?: GameId
 }
 
 export interface RoomInfo {
   code: string
+  game_id: GameId
   status: RoomStatus
   player_count: number
+  max_players: number
+}
+
+/** GET /api/catalog */
+export interface CatalogGame {
+  id: GameId
+  title: string
+  tagline: string
+  min_players: number
+  max_players: number
+  /** false — «скоро»: a room can't be created yet (409). */
+  available: boolean
 }
 
 // ---- Accounts & game history (v2) ----
@@ -146,7 +98,10 @@ export interface AuthResponse {
 
 export interface MeResponse {
   user: User
+  /** All games together. */
   stats: Stats
+  /** v3: per game; a game I never played may be missing. */
+  stats_by_game: Record<GameId, Stats>
 }
 
 export interface GamePlayer {
@@ -161,31 +116,37 @@ export interface GamePlayer {
 
 export interface GameSummary {
   id: string
+  /** v3: which game this was. */
+  game_id: GameId
   code: string
   started_at: string
   finished_at: string
   players_count: number
   deals_total: number
-  modes: ModeType[]
+  /** Game-defined summary tags (Shanta: the modes played). */
+  modes: string[]
   my_seat: number
   my_score: number
   my_place: number
   players: GamePlayer[]
 }
 
-export interface GameDetail extends GameSummary {
-  config: MatchConfig
-  schedule: { mode: ModeType; hand_size: number }[]
-  history: HistoryEntry[]
+/** GET /api/games/{id}. `config`, `schedule`, `history` are defined by the game (`game_id`). */
+export interface GameDetail<C = unknown, S = unknown, H = unknown> extends GameSummary {
+  config: C
+  schedule: S[]
+  history: H[]
 }
 
 /** GET /api/me/rooms — rooms I still have a seat in (newest activity first). */
 export interface ActiveRoom {
   code: string
+  /** v3 */
+  game_id: GameId
   status: 'lobby' | 'playing'
   players: { name: string; is_bot: boolean; user_id: string | null; connected: boolean }[]
   online: number
-  /** 1-based deal number while playing. */
+  /** 1-based round (Shanta: deal) number while playing. */
   deal: { index: number; total: number } | null
   score: number | null
   /** unix seconds */
@@ -205,19 +166,25 @@ export interface GamesPage {
 }
 
 // ---- WebSocket ----
-export type ClientMessage =
-  | { type: 'set_config'; config: MatchConfig }
+/** Handled by the platform for every game. */
+export type PlatformMessage =
+  | { type: 'set_config'; config: unknown }
   | { type: 'add_bot' }
   | { type: 'remove_player'; player_id: string }
   | { type: 'start' }
-  | { type: 'bid'; value: number }
-  | { type: 'play'; card: CardCode; seven_mode?: SevenMode | null; declared_suit?: Suit | null }
   | { type: 'react'; sticker: string }
   | { type: 'back_to_lobby' }
+  /** Platform latency probe: the answer to the server's `ping`, echoing its `t` (docs/protocol.md, «Пінг»). */
+  | { type: 'pong'; t: number }
+
+/** Any other `type` is routed to the room's game module (Shanta: `bid`, `play`). */
+export type GameMessage = { type: string } & Record<string, unknown>
+
+export type ClientMessage = PlatformMessage | GameMessage
 
 export type ServerMessage =
   | { type: 'state'; state: RoomStateWire }
   | { type: 'reaction'; player_id: string; sticker: string }
   | { type: 'error'; message: string }
-
-export const ALL_MODES: ModeType[] = ['standard', 'no_trump', 'plus', 'minus', 'dark']
+  /** Platform latency probe (~every 3 s). The socket answers it at once; it never reaches the store. */
+  | { type: 'ping'; t: number }

@@ -2,7 +2,7 @@
 // Icons are drawn on a 24px grid with one stroke weight and rounded caps/joins; they inherit `currentColor`
 // and use an amber accent (pass `accent={false}` for a monochrome icon).
 import type { ReactNode } from 'react'
-import type { ModeType } from '../protocol'
+import type { ModeType } from './protocol'
 
 export interface ModeDef {
   id: ModeType
@@ -131,5 +131,18 @@ export function ModeIcon({
     >
       {MODES[mode].draw(a)}
     </svg>
+  )
+}
+
+/** The modes of a match as tinted icons (history cards, game detail). */
+export function ModeIcons({ modes, size = 16 }: { modes: ModeType[]; size?: number }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {modes.map((m) => (
+        <span key={m} className="grid place-items-center rounded-md p-[3px]" style={{ color: MODES[m].tint, background: `color-mix(in srgb, ${MODES[m].tint} 12%, transparent)` }} title={MODES[m].label}>
+          <ModeIcon mode={m} size={size} title={MODES[m].label} />
+        </span>
+      ))}
+    </span>
   )
 }

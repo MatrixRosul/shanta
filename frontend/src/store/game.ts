@@ -3,6 +3,7 @@ import { getBackend, type Connection, type ConnectionStatus } from '../api'
 import type { CardCode, ClientMessage, RoomState, ServerMessage } from '../protocol'
 import { clearSession, type StoredSession } from '../lib/session'
 import { syncServerClock } from '../lib/clock'
+import { DEFAULT_GAME_ID, getGameClient } from '../games/registry'
 
 export interface Toast {
   id: number
@@ -33,7 +34,8 @@ interface GameStore {
   fatal: null | 'invalid_session' | 'removed'
   toasts: Toast[]
   reactions: Reaction[]
-  /** Increments every time a new deal starts while we are watching (drives deal animation). */
+  /** Increments every time a new round (Shanta: deal) starts while we are watching (drives the deal animation);
+   *  the game's `room.roundKey` hook says what a round is. */
   dealSeq: number
   dealStartedAt: number
   selected: CardCode | null
@@ -133,19 +135,20 @@ function handleMessage(msg: ServerMessage) {
       // A state without my seat is not addressed to a player — nothing to render.
       if (wire.me === null) break
       const prev = s.room
-      const next: RoomState = { ...wire, me: wire.me }
+      const next: RoomState = { ...wire, me: wire.me, game_id: wire.game_id ?? DEFAULT_GAME_ID }
+      // Game-specific bits of the UI state come from the game's sync hooks (registry, no lazy chunks).
+      const hooks = getGameClient(next.game_id)?.room
       let dealSeq = s.dealSeq
       let dealStartedAt = s.dealStartedAt
-      if (prev && next.game) {
-        const pg = prev.game
-        if (!pg || pg.deal_index !== next.game.deal_index) {
+      if (prev && next.game && hooks?.roundKey) {
+        if (!prev.game || hooks.roundKey(prev.game) !== hooks.roundKey(next.game)) {
           dealSeq++
           dealStartedAt = Date.now()
         }
       }
       // Drop a stale selection if the card left my hand or it's no longer my move.
       let selected = s.selected
-      if (selected && (!next.game || !next.game.hand.includes(selected) || !next.game.legal_plays)) selected = null
+      if (selected && (!next.game || !(hooks?.selectable?.(next.game) ?? []).includes(selected))) selected = null
       useGame.setState({ room: next, dealSeq, dealStartedAt, selected })
       break
     }

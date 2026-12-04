@@ -7,7 +7,9 @@ import { saveSession } from '../../lib/session'
 import { fmtScore, fmtWhen } from '../../lib/format'
 import { useAuth } from '../../store/auth'
 import { useGame } from '../../store/game'
-import type { ActiveRoom } from '../../protocol'
+import type { ActiveRoom, GameId } from '../../protocol'
+import { getGameClient } from '../../games/registry'
+import { GameBadge } from '../games/GameBadge'
 import { Avatar } from '../ui/Avatar'
 import { avatarKey } from '../../lib/avatar'
 import { Button } from '../ui/Button'
@@ -16,18 +18,19 @@ import { Button } from '../ui/Button'
  * The list, refreshed on mount, window focus, tab becoming visible and once a minute.
  * `null` = first load still pending; errors hide the block (empty list).
  */
-export function useActiveRooms() {
+export function useActiveRooms(gameId?: GameId) {
   const [rooms, setRooms] = useState<ActiveRoom[] | null>(null)
   const [slow, setSlow] = useState(false) // skeleton only when the first load takes >300 ms
 
   const refresh = useCallback(async () => {
     try {
       const be = await getBackend()
-      setRooms(await be.myRooms())
+      const all = await be.myRooms()
+      setRooms(gameId ? all.filter((r) => r.game_id === gameId) : all)
     } catch {
       setRooms([]) // 401 is handled by the REST client; anything else → silently hide
     }
-  }, [])
+  }, [gameId])
 
   useEffect(() => {
     void refresh()
@@ -72,7 +75,9 @@ function useRejoin(drop: (code: string) => void) {
   return { busy, rejoin }
 }
 
-const statusText = (r: ActiveRoom) => (r.status === 'lobby' || !r.deal ? 'Лобі' : `Роздача ${r.deal.index} з ${r.deal.total}`)
+const roundWord = (r: ActiveRoom) => getGameClient(r.game_id)?.roundWord ?? 'Раунд'
+// A game without rounds (Говно) has no `deal` while playing.
+const statusText = (r: ActiveRoom) => (r.status === 'lobby' ? 'Збір гравців' : r.deal ? `${roundWord(r)} ${r.deal.index} з ${r.deal.total}` : 'Йде гра')
 const since = (r: ActiveRoom) => fmtWhen(new Date(r.last_activity * 1000).toISOString())
 
 function PlayerStack({ players, size }: { players: ActiveRoom['players']; size: number }) {
@@ -143,7 +148,10 @@ export function ActiveRoomsHero({ grid }: { grid?: boolean } = {}) {
                 )}
                 <div className="relative flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="font-display text-xl font-black tabular tracking-[0.2em] text-accent-hi">{r.code}</div>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      <span className="font-display text-xl font-black tabular tracking-[0.2em] text-accent-hi">{r.code}</span>
+                      <GameBadge id={r.game_id} size="xs" />
+                    </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-fg/80">
                       <span className="font-semibold">{statusText(r)}</span>
                       {r.status === 'playing' && r.score != null && (
@@ -184,13 +192,13 @@ export function ActiveRoomsHero({ grid }: { grid?: boolean } = {}) {
 }
 
 /** Profile: compact rows at the top of the games list. */
-export function ActiveRoomsCompact() {
-  const { rooms, drop } = useActiveRooms()
+export function ActiveRoomsCompact({ gameId, title = 'Активні' }: { gameId?: GameId; title?: string } = {}) {
+  const { rooms, drop } = useActiveRooms(gameId)
   const { busy, rejoin } = useRejoin(drop)
   if (!rooms || rooms.length === 0) return null
   return (
-    <section className="mb-5" aria-label="Активні">
-      <h2 className="mb-2 px-1 font-display text-base font-extrabold text-fg">Активні</h2>
+    <section className="mb-5" aria-label={title}>
+      <h2 className="mb-2 px-1 font-display text-base font-extrabold text-fg">{title}</h2>
       <div className="flex flex-col gap-2">
         {rooms.map((r, i) => (
           <motion.button
@@ -206,8 +214,9 @@ export function ActiveRoomsCompact() {
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
                 <span className="font-display font-black tabular tracking-[0.15em] text-accent-hi">{r.code}</span>
+                {!gameId && <GameBadge id={r.game_id} size="xs" className="self-center" />}
                 <span className="truncate text-sm text-fg/80" title={statusText(r)}>
-                  {r.status === 'lobby' || !r.deal ? 'Лобі' : `Роздача ${r.deal.index}/${r.deal.total}`}
+                  {r.status === 'lobby' ? 'Збір гравців' : r.deal ? `${roundWord(r)} ${r.deal.index}/${r.deal.total}` : 'Йде гра'}
                 </span>
               </div>
               <div className="mt-1 flex min-w-0 items-center gap-2">

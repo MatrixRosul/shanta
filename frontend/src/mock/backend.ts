@@ -1,15 +1,19 @@
 // DEV-ONLY mock backend (loaded lazily with `?mock=1`). Simulates REST + WebSocket with bots.
 //
 // Scenes (`&scene=`): lobby (default) · bidding · playing · seven · follow7 · seven_trump · dark · deal_complete ·
-// final · two · six · stickers (sticker gallery). Add `&freeze=1` to stop bots/timers (static screenshots), `&n=5` to change
+// final · two · six · stickers (sticker gallery). A Говно room (create it from /play/govno) has its own scenes:
+// lobby · playing · reaction · collect · out · final (`&n=` works there too). Add `&freeze=1` to stop bots/timers (static screenshots), `&n=5` to change
 // the number of players in game scenes, `&ts=3` to set the turn timer (auto-move when it runs out).
 import type { Backend, Connection, ConnectionHandlers } from '../api/types'
 import { ApiError } from '../api/types'
-import type { ActiveRoom, ClientMessage, MatchConfig, PlayerInfo, RoomInfo, SessionResponse } from '../protocol'
+import type { ActiveRoom, CatalogGame, ClientMessage, GameId, PlatformMessage, PlayerInfo, RoomInfo, SessionResponse } from '../protocol'
+import type { MatchConfig, ShantaMessage } from '../games/shanta/protocol'
 import { DEFAULT_CONFIG, MockMatch, roomState, sortHand } from './engine'
 import { STICKERS } from '../components/stickers'
 import { mockMemeIds, mockMemes } from './memes'
 import { accounts, currentUser, placesOf, saveGame, type StoredGame } from './accounts'
+import { GovnoMatch, GOVNO_DEFAULT_CONFIG } from './govno'
+import type { GovnoConfig, GovnoMessage, GovnoRoom } from '../games/govno/protocol'
 import type { User } from '../protocol'
 
 const BOT_NAMES = ['Остап', 'Марічка', 'Тарас', 'Соломія', 'Богдан', 'Ярина']
@@ -25,6 +29,7 @@ let idSeq = 1
 
 class MockRoom {
   code: string
+  gameId: GameId
   players: PlayerInfo[] = []
   tokens = new Map<string, string>()
   hostId = ''
@@ -33,9 +38,19 @@ class MockRoom {
   match: MockMatch | null = null
   client: { me: string; h: ConnectionHandlers } | null = null
   timers: ReturnType<typeof setTimeout>[] = []
+  // Говно rooms
+  gConfig: GovnoConfig = { ...GOVNO_DEFAULT_CONFIG }
+  govno: GovnoMatch | null = null
+  /** Bot reaction timers: they live for one reaction and are not reset by every slap (unlike `timers`). */
+  slapTimers: ReturnType<typeof setTimeout>[] = []
+  slapsFor = 0
 
-  constructor(code: string) {
+  constructor(code: string, gameId: GameId = 'shanta') {
     this.code = code
+    this.gameId = gameId
+  }
+  get isGovno() {
+    return this.gameId === 'govno'
   }
 
   addPlayer(name: string, bot = false, userId: string | null = null) {
@@ -51,6 +66,10 @@ class MockRoom {
     this.timers.forEach(clearTimeout)
     this.timers = []
   }
+  clearSlapTimers() {
+    this.slapTimers.forEach(clearTimeout)
+    this.slapTimers = []
+  }
   later(ms: number, fn: () => void) {
     if (freeze) return
     this.timers.push(setTimeout(fn, ms))
@@ -58,6 +77,24 @@ class MockRoom {
 
   broadcast() {
     if (!this.client) return
+    if (this.isGovno) {
+      const me = this.client.me
+      const seat = this.players.find((p) => p.id === me)?.seat ?? 0
+      const g: GovnoRoom = {
+        code: this.code,
+        game_id: 'govno',
+        me,
+        host_id: this.hostId,
+        status: this.status,
+        config: this.gConfig,
+        players: this.players,
+        game: this.govno ? this.govno.view(seat, this.players) : null,
+        server_now: Date.now(),
+      }
+      const c = this.client
+      setTimeout(() => c.h.onMessage({ type: 'state', state: structuredClone(g) }), 0)
+      return
+    }
     const st = roomState(this.code, this.client.me, this.hostId, this.status, this.config, this.players, this.match)
     const c = this.client
     setTimeout(() => c.h.onMessage({ type: 'state', state: structuredClone(st) }), 0)
@@ -70,6 +107,13 @@ class MockRoom {
 
   start() {
     this.status = 'playing'
+    if (this.isGovno) {
+      this.govno = new GovnoMatch(this.players.length)
+      this.saved = false
+      this.startedAt = new Date().toISOString()
+      this.tick()
+      return
+    }
     this.match = new MockMatch(this.players.length, this.config)
     this.tick()
   }
@@ -78,7 +122,13 @@ class MockRoom {
   startedAt = new Date().toISOString()
   /** Save the finished match to the (mock) history of every human in it — like the server does. */
   record() {
-    if (this.saved || !this.match) return
+    if (this.saved) return
+    if (this.govno) {
+      this.saved = true
+      saveGame(govnoStoredGame(this.govno, this.players, this.gConfig, this.code, this.startedAt))
+      return
+    }
+    if (!this.match) return
     this.saved = true
     saveGame(storedGame(this.match, this.players, this.config, this.code, this.startedAt))
   }
@@ -86,6 +136,7 @@ class MockRoom {
   /** Drive bots, timers and phase transitions after every change. */
   tick() {
     this.clearTimers()
+    if (this.isGovno) return this.govnoTick()
     const m = this.match
     if (m) {
       if (m.phase === 'finished') {
@@ -119,6 +170,58 @@ class MockRoom {
     this.broadcast()
   }
 
+  /** Говно: bots throw and slap, timers throw / end reactions for humans, a take is shown for 1.5 s. */
+  govnoTick() {
+    const m = this.govno
+    if (m) {
+      const ts = this.gConfig.turn_seconds
+      if (m.phase !== 'reaction') {
+        this.clearSlapTimers()
+        this.slapsFor = 0
+      }
+      if (m.phase === 'finished') {
+        this.status = 'finished'
+        this.record()
+      } else if (m.phase === 'collect') {
+        m.deadline = null
+        this.later(1500, () => (m.endCollect(), this.tick()))
+      } else if (m.phase === 'playing' && m.turn != null) {
+        const p = this.players.find((x) => x.seat === m.turn)!
+        if (p.is_bot) {
+          m.deadline = null
+          this.later(rand(450, 950), () => (m.throw(p.seat), this.tick()))
+        } else if (ts > 0) {
+          const ms = ts * 1000
+          m.deadline = freeze ? Date.now() + ms * 0.6 : Date.now() + ms
+          this.later(ms, () => {
+            if (m.phase === 'playing' && m.turn === p.seat) m.throw(p.seat)
+            this.tick()
+          })
+        } else m.deadline = null
+      } else if (m.phase === 'reaction') {
+        const started = m.reactionStartedAt
+        if (this.slapsFor !== started && !freeze) {
+          this.slapsFor = started
+          for (const p of this.players) {
+            if (!p.is_bot || !m.inGame(p.seat) || m.slaps.includes(p.seat)) continue
+            this.slapTimers.push(
+              setTimeout(() => {
+                if (m.phase !== 'reaction' || m.reactionStartedAt !== started) return
+                m.slap(p.seat)
+                this.tick()
+              }, rand(400, 1500)),
+            )
+          }
+        }
+        if (ts > 0) {
+          m.deadline = started + ts * 1000
+          this.later(Math.max(0, m.deadline - Date.now()), () => (m.timeoutReaction(), this.tick()))
+        } else m.deadline = null
+      }
+    }
+    this.broadcast()
+  }
+
   lastReaction = new Map<string, number>()
   reaction(pid: string, sticker: string) {
     const known = STICKERS.some((s) => s.id === sticker) || (sticker.startsWith('meme:') && mockMemeIds.includes(sticker.slice(5)))
@@ -130,14 +233,17 @@ class MockRoom {
     if (c) setTimeout(() => c.h.onMessage({ type: 'reaction', player_id: pid, sticker }), 0)
   }
 
-  handle(me: string, msg: ClientMessage) {
+  handle(me: string, raw: ClientMessage) {
+    // The mock room plays Shanta: platform messages + Shanta's own (like the server routes them to the game module).
+    const msg = raw as PlatformMessage | ShantaMessage | GovnoMessage
     const isHost = me === this.hostId
     const seat = this.players.find((p) => p.id === me)?.seat ?? -1
     try {
       switch (msg.type) {
         case 'set_config':
           if (!isHost || this.status !== 'lobby') throw new Error('Лише хост може змінювати налаштування')
-          this.config = msg.config
+          if (this.isGovno) this.gConfig = msg.config as GovnoConfig
+          else this.config = msg.config as MatchConfig
           break
         case 'add_bot': {
           if (!isHost) throw new Error('Лише хост може додавати ботів')
@@ -161,6 +267,14 @@ class MockRoom {
         case 'play':
           this.match?.play(seat, msg.card, msg.seven_mode ?? null, msg.declared_suit ?? null)
           break
+        case 'throw':
+          if (!this.govno) throw new Error('Невідома дія')
+          this.govno.throw(seat)
+          break
+        case 'slap':
+          if (!this.govno) throw new Error('Невідома дія')
+          this.govno.slap(seat)
+          break
         case 'react':
           this.reaction(me, msg.sticker)
           return
@@ -168,6 +282,8 @@ class MockRoom {
           if (!isHost) throw new Error('Лише хост')
           this.status = 'lobby'
           this.match = null
+          this.govno = null
+          this.clearSlapTimers()
           break
       }
     } catch (e) {
@@ -205,10 +321,71 @@ function fastForward(m: MockMatch, until: () => boolean, limit = 5000) {
 
 const rooms = new Map<string, MockRoom>()
 
+/** Play a Говно match forward with everybody acting (no randomness in who slaps: seat order). */
+function govnoStep(m: GovnoMatch) {
+  if (m.phase === 'playing' && m.turn != null) m.throw(m.turn)
+  else if (m.phase === 'reaction') {
+    const s = m.playing.find((x) => !m.slaps.includes(x))
+    if (s != null) m.slap(s)
+  } else if (m.phase === 'collect') m.endCollect()
+}
+function govnoForward(m: GovnoMatch, until: () => boolean, limit = 20000) {
+  for (let i = 0; i < limit && !until() && m.phase !== 'finished'; i++) govnoStep(m)
+}
+
+function setupGovnoScene(room: MockRoom, myId: string) {
+  if (sceneTurnSeconds != null) room.gConfig = { turn_seconds: sceneTurnSeconds }
+  if (!['playing', 'reaction', 'collect', 'out', 'final', 'two', 'six'].includes(scene)) {
+    room.addPlayer('Остап', true)
+    room.addPlayer('Марічка', true)
+    return
+  }
+  const n = sceneN || (scene === 'two' ? 2 : scene === 'six' ? 6 : 4)
+  for (let i = 1; i < n; i++) room.addPlayer(BOT_NAMES[i - 1], true)
+  const meIdx = room.players.findIndex((p) => p.id === myId)
+  const [mine] = room.players.splice(meIdx, 1)
+  room.players.splice(Math.min(1, n - 1), 0, mine)
+  room.players = room.players.map((p, i) => ({ ...p, seat: i }))
+  const me = room.players.find((p) => p.id === myId)!.seat
+  room.status = 'playing'
+  // Retry a few deals until the wanted moment happens.
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const m = new GovnoMatch(n)
+    room.govno = m
+    switch (scene) {
+      case 'reaction':
+        govnoForward(m, () => m.phase === 'reaction' && m.pile.length >= 3 && m.inGame(me))
+        if (m.phase === 'reaction') {
+          const other = m.playing.find((s) => s !== me)
+          if (other != null) m.slap(other)
+          return
+        }
+        break
+      case 'collect':
+        govnoForward(m, () => m.phase === 'collect' && (m.lastTake?.count ?? 0) >= 3)
+        if (m.phase === 'collect') return
+        break
+      case 'out':
+        govnoForward(m, () => !m.inGame(me) && m.phase === 'playing')
+        if (m.phase === 'playing') return
+        break
+      case 'final':
+        govnoForward(m, () => false)
+        room.status = 'finished'
+        room.record()
+        return
+      default:
+        govnoForward(m, () => m.phase === 'playing' && m.turn === me && m.pile.length >= 3)
+        if (m.phase === 'playing' && m.turn === me) return
+    }
+  }
+}
+
 function setupScene(room: MockRoom, myId: string) {
   // Dev hook for screenshots: __mockSticker(playerIndex, stickerId) makes that player send a sticker.
   Object.assign(window, { __mockSticker: (i: number, id: string) => room.players[i] && room.reaction(room.players[i].id, id) })
   if (sceneTurnSeconds != null) room.config = { ...room.config, turn_seconds: sceneTurnSeconds }
+  if (room.isGovno) return setupGovnoScene(room, myId)
   if (scene === 'lobby') {
     room.addPlayer('Остап', true)
     room.addPlayer('Марічка', true)
@@ -297,7 +474,17 @@ function setupScene(room: MockRoom, myId: string) {
   }
 }
 
+/** What the server's /api/catalog returns: only real games (the mock plays Shanta). */
+const CATALOG: CatalogGame[] = [
+  { id: 'shanta', title: 'Шанта', tagline: 'Замов, скільки взяток візьмеш, — і візьми рівно стільки.', min_players: 2, max_players: 6, available: true },
+  { id: 'govno', title: 'Говно', tagline: 'Гра на реакцію: збіг — і всі б’ють по стопці', min_players: 2, max_players: 6, available: true },
+]
+
 export const mockBackend: Backend = {
+  async catalog() {
+    await new Promise((r) => setTimeout(r, 150))
+    return structuredClone(CATALOG)
+  },
   register: (username, password) => accounts.register(username, password, seedGames),
   login: accounts.login,
   logout: accounts.logout,
@@ -314,6 +501,7 @@ export const mockBackend: Backend = {
       const me = r.players.find((p) => p.user_id === user.id)!
       return {
         code: r.code,
+        game_id: r.gameId,
         status: r.status === 'playing' ? 'playing' : 'lobby',
         players: r.players.map((p) => ({ name: p.name, is_bot: p.is_bot, user_id: p.user_id ?? null, connected: p.connected })),
         online: r.players.filter((p) => p.connected).length,
@@ -327,6 +515,7 @@ export const mockBackend: Backend = {
     return [
       {
         code: 'DEMOR',
+        game_id: 'shanta',
         status: 'playing',
         players: [
           { name: user.display_name, is_bot: false, user_id: user.id, connected: false },
@@ -342,14 +531,17 @@ export const mockBackend: Backend = {
     ]
   },
 
-  async createRoom(): Promise<SessionResponse> {
+  async createRoom(gameId: GameId): Promise<SessionResponse> {
     const user = await authed()
+    const game = CATALOG.find((g) => g.id === gameId)
+    if (!game) throw new ApiError(404, 'Невідома гра')
+    if (!game.available) throw new ApiError(409, 'Ця гра ще недоступна')
     const code = 'DEMO' + String.fromCharCode(65 + Math.floor(Math.random() * 26))
-    const room = new MockRoom(code)
+    const room = new MockRoom(code, gameId)
     rooms.set(code, room)
     const { id, token } = room.addPlayer(user.display_name, false, user.id)
     setupScene(room, id)
-    return { code, player_id: id, token }
+    return { code, player_id: id, token, game_id: gameId }
   },
   async joinRoom(code: string): Promise<SessionResponse> {
     const user = await authed()
@@ -374,7 +566,7 @@ export const mockBackend: Backend = {
   },
   async getRoom(code: string): Promise<RoomInfo> {
     const r = rooms.get(code)
-    return { code, status: r?.status ?? 'lobby', player_count: r?.players.length ?? 0 }
+    return { code, game_id: r?.gameId ?? 'shanta', status: r?.status ?? 'lobby', player_count: r?.players.length ?? 0, max_players: 6 }
   },
   connect(code: string, token: string, h: ConnectionHandlers): Connection {
     const room = rooms.get(code)
@@ -401,6 +593,8 @@ export const mockBackend: Backend = {
       close() {
         room.client = null
         room.clearTimers()
+        room.clearSlapTimers()
+        room.slapsFor = 0
       },
     }
   },
@@ -414,6 +608,7 @@ async function authed(): Promise<User> {
 function storedGame(m: MockMatch, players: PlayerInfo[], config: MatchConfig, code: string, startedAt: string): StoredGame {
   const places = placesOf(m.scores)
   return {
+    game_id: 'shanta',
     id: `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     code,
     started_at: startedAt,
@@ -426,6 +621,26 @@ function storedGame(m: MockMatch, players: PlayerInfo[], config: MatchConfig, co
     history: structuredClone(m.history),
     players: players
       .map((p) => ({ seat: p.seat, name: p.name, user_id: p.user_id ?? null, is_bot: p.is_bot, score: m.scores[p.seat], place: places[p.seat] }))
+      .sort((a, b) => a.place - b.place || a.seat - b.seat),
+  }
+}
+
+function govnoStoredGame(m: GovnoMatch, players: PlayerInfo[], config: GovnoConfig, code: string, startedAt: string): StoredGame {
+  const places = m.places.map((p) => p ?? m.n)
+  return {
+    game_id: 'govno',
+    id: `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    code,
+    started_at: startedAt,
+    finished_at: new Date().toISOString(),
+    players_count: players.length,
+    deals_total: 0,
+    modes: [],
+    config: structuredClone(config),
+    schedule: [],
+    history: structuredClone(m.history),
+    players: players
+      .map((p) => ({ seat: p.seat, name: p.name, user_id: p.user_id ?? null, is_bot: p.is_bot, score: m.n - places[p.seat], place: places[p.seat] }))
       .sort((a, b) => a.place - b.place || a.seat - b.seat),
   }
 }
@@ -456,6 +671,23 @@ function seedGames(user: User) {
     const started = Date.now() - [0.3, 5, 26, 30, 24 * 9][k] * 3600_000
     const g = storedGame(m, players, config, `SEED${'ABCDE'[k]}`, new Date(started).toISOString())
     g.finished_at = new Date(Math.min(Date.now() - 4 * 60_000, started + (20 + k * 7) * 60_000)).toISOString()
+    saveGame(g)
+  })
+  // …and a couple of Говно matches.
+  ;[3, 5].forEach((n, k) => {
+    const players: PlayerInfo[] = Array.from({ length: n }, (_, i) => ({
+      id: `v${k}${i}`,
+      name: i === 0 ? user.display_name : BOT_NAMES[(i + k + 2) % BOT_NAMES.length],
+      seat: i,
+      is_bot: i !== 0,
+      connected: true,
+      user_id: i === 0 ? user.id : null,
+    }))
+    const m = new GovnoMatch(n)
+    govnoForward(m, () => false)
+    const started = Date.now() - [2, 50][k] * 3600_000
+    const g = govnoStoredGame(m, players, { turn_seconds: 10 }, `SEEDG${k}`, new Date(started).toISOString())
+    g.finished_at = new Date(started + (6 + k * 3) * 60_000).toISOString()
     saveGame(g)
   })
 }

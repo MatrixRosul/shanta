@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 
 from app.auth import CurrentUser, Session
 from app.db import Game, GamePlayer, iso, sessionmaker, utcnow
+from games.registry import DEFAULT_GAME
 
 log = logging.getLogger("shanta.history")
 router = APIRouter(prefix="/api")
@@ -19,19 +20,21 @@ def places(scores: list[int]) -> list[int]:
     return [1 + sum(1 for o in scores if o > s) for s in scores]
 
 
+RECORD_FIELDS = ("deals_total", "modes", "config", "schedule", "history")
+
+
 def snapshot(room) -> dict:
     """Copy everything needed from a finished room (call under the room lock)."""
     m = room.match
     ranks = places(m.scores)
+    record = m.history_record()
+    defaults = {"deals_total": 0, "modes": [], "config": room.game.config_to_dict(room.config), "schedule": [], "history": []}
     return {
         "code": room.code,
+        "game_type": room.game.id,
         "started_at": room.started_at or utcnow(),
-        "players_count": m.n,
-        "deals_total": len(m.schedule),
-        "modes": [mode.value for mode in m.config.modes],
-        "config": m.config.to_dict(),
-        "schedule": [{"mode": d.mode.value, "hand_size": d.hand_size} for d in m.schedule],
-        "history": m.history,
+        "players_count": len(room.players),
+        **{k: record.get(k, defaults[k]) for k in RECORD_FIELDS},
         "players": [
             {
                 "seat": p.seat,
@@ -61,6 +64,7 @@ def _summary(game: Game, user_id: str) -> dict:
     me = next(p for p in game.players if p.user_id == user_id)
     return {
         "id": game.id,
+        "game_id": game.game_type or DEFAULT_GAME,
         "code": game.code,
         "started_at": iso(game.started_at),
         "finished_at": iso(game.finished_at),
@@ -91,8 +95,12 @@ async def my_games(
     session: Session,
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    game_id: str | None = Query(None, max_length=32),
 ) -> dict:
+    """`game_id` filters by game; an unknown id simply matches nothing (empty list, not 404)."""
     mine = select(GamePlayer.game_id).where(GamePlayer.user_id == user.id)
+    if game_id:
+        mine = mine.join(Game, Game.id == GamePlayer.game_id).where(Game.game_type == game_id)
     total = (await session.execute(select(func.count()).select_from(mine.subquery()))).scalar_one()
     games = (
         await session.execute(

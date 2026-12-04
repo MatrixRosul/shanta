@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from engine.cards import Card, Suit, full_deck
+from games.base import GameError  # re-exported: `from games.shanta.match import GameError` keeps working
 from games.shanta.scoring import allowed_bids, score_bid, score_minus, score_plus
 from games.shanta.trick import (
     SEVEN_OF_SPADES,
@@ -51,10 +52,6 @@ class Phase(str, Enum):
     FINISHED = "finished"
 
 
-class GameError(ValueError):
-    pass
-
-
 @dataclass
 class MatchConfig:
     modes: list[ModeType] = field(default_factory=lambda: list(ModeType))
@@ -64,6 +61,7 @@ class MatchConfig:
     extra_mode_deals: int | str = "per_player"  # 1..12 | "per_player"
     dark_multiplier: int = 2
     turn_seconds: int = 45
+    max_cards: int | None = None  # cap on X; None = all (36 // players)
 
     @classmethod
     def from_dict(cls, d: dict) -> MatchConfig:
@@ -102,7 +100,13 @@ class MatchConfig:
             raise GameError("Множник Тьомки: ціле число 1–10")
         if not (secs == 0 or 5 <= secs <= 600):
             raise GameError("Таймер ходу: 0 (вимкнено) або 5–600 секунд")
-        return cls(modes, repeats, extra, mult, secs)
+        cap_msg = "Максимум карт: ціле число 1–18 або «усі»"
+        cap = d.get("max_cards")
+        if cap is not None:
+            cap = strict_int("max_cards", 0, cap_msg)
+            if not 1 <= cap <= 18:
+                raise GameError(cap_msg)
+        return cls(modes, repeats, extra, mult, secs, cap)
 
     def to_dict(self) -> dict:
         return {
@@ -111,6 +115,7 @@ class MatchConfig:
             "extra_mode_deals": self.extra_mode_deals,
             "dark_multiplier": self.dark_multiplier,
             "turn_seconds": self.turn_seconds,
+            "max_cards": self.max_cards,
         }
 
 
@@ -126,6 +131,8 @@ def max_hand(players: int) -> int:
 
 def deal_schedule(config: MatchConfig, players: int) -> list[DealSpec]:
     x = max_hand(players)
+    if config.max_cards is not None:
+        x = min(x, config.max_cards)
     out: list[DealSpec] = []
     for mode in config.modes:
         if mode is ModeType.STANDARD:

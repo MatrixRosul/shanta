@@ -1,5 +1,5 @@
-import { motion } from 'motion/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, getBackend } from '../api'
 import { navigate } from '../lib/router'
 import { loadSession, saveSession, type StoredSession } from '../lib/session'
@@ -7,12 +7,12 @@ import { useAuth } from '../store/auth'
 import { useGame } from '../store/game'
 import { Button } from '../components/ui/Button'
 import { Logo } from '../components/ui/Logo'
-import { HeroFan } from '../components/ui/HeroFan'
 import { PlayingCard } from '../components/cards/PlayingCard'
 import { Lobby } from './Lobby'
-import { GameScreen } from './Game'
-import { FinalScreen } from './Final'
 import { GameSkeleton } from '../components/table/TableSkeleton'
+import { getGameClient } from '../games/registry'
+import { PLATFORM_NAME } from '../lib/brand'
+import type { RoomInfo } from '../protocol'
 
 export function RoomScreen({ code }: { code: string }) {
   const [session, setSession] = useState<StoredSession | null>(() => loadSession(code))
@@ -41,17 +41,40 @@ export function RoomScreen({ code }: { code: string }) {
     }
   }, [fatal, toast])
 
+  const game = room ? getGameClient(room.game_id) : null
+
+  // Tab title: the game's name in a room (the turn-attention title builds on it).
+  const title = game ? `${game.title} · ${code}` : PLATFORM_NAME
+  useEffect(() => {
+    document.title = title
+    return () => {
+      document.title = PLATFORM_NAME
+    }
+  }, [title])
+
+  // Warm the game's chunks as soon as we know the game (e.g. from an invite link), so the lobby
+  // settings appear with the lobby and «Почати гру» doesn't wait for the table.
+  const inLobby = room?.status === 'lobby'
+  useEffect(() => {
+    if (!game || !inLobby) return
+    void game.LobbySettings.preload()
+    void game.Table.preload()
+  }, [game, inLobby])
+
   if (!session) return <JoinForm code={code} known={known} onJoined={setSession} />
   if (!room) return <GameSkeleton />
-  if (room.status === 'lobby' || !room.game) return <Lobby room={room} />
-  if (room.status === 'finished' || room.game.phase === 'finished') return <FinalScreen room={room} />
-  return <GameScreen room={room} />
+  if (!game) return <UnsupportedGame id={room.game_id} />
+  if (room.status === 'lobby' || !room.game) return <Lobby room={room} game={game} />
+  const finished = room.status === 'finished' || !!game.room?.isFinished?.(room.game)
+  return (
+    <Suspense fallback={<GameSkeleton />}>{finished ? <game.Final room={room} /> : <game.Table room={room} />}</Suspense>
+  )
 }
 
 function JoinForm({ code, known, onJoined }: { code: string; known: boolean; onJoined: (s: StoredSession) => void }) {
   const user = useAuth((s) => s.user)
   const [busy, setBusy] = useState(false)
-  const [info, setInfo] = useState<null | { status: string; player_count: number }>(null)
+  const [info, setInfo] = useState<RoomInfo | null>(null)
   const [missing, setMissing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const tried = useRef(false)
@@ -93,12 +116,18 @@ function JoinForm({ code, known, onJoined }: { code: string; known: boolean; onJ
   }, [join, missing])
 
   if (missing) return <RoomGone code={code} known={known} />
+  const game = info ? getGameClient(info.game_id) : null
 
   return (
     <div className="felt min-h-dvh-safe overflow-y-auto px-safe">
       <div className="mx-auto flex min-h-dvh-safe max-w-md flex-col justify-center px-5 py-[calc(env(safe-area-inset-top)+24px)]">
-        <HeroFan w={62} />
-        <Logo size={48} />
+        {/* The room's game shows up once /api/rooms/{code} answers; the space is reserved so nothing jumps. */}
+        <div style={{ height: 62 * 1.75 }}>{game && <game.Art w={62} />}</div>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={game?.id ?? '-'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+            <Logo size={48} title={game?.title ?? PLATFORM_NAME} />
+          </motion.div>
+        </AnimatePresence>
         <div className="glass mt-8 rounded-panel p-5">
           <div className="mb-5 text-center">
             <div className="text-xs uppercase tracking-[0.2em] text-fg/60">Запрошення до гри</div>
@@ -110,7 +139,7 @@ function JoinForm({ code, known, onJoined }: { code: string; known: boolean; onJ
                     ? 'Приєднуємось…'
                     : info
                       ? info.status === 'lobby'
-                        ? `У кімнаті: ${info.player_count} з 6`
+                        ? `У кімнаті: ${info.player_count} з ${info.max_players}`
                         : 'Гра вже йде'
                       : ''}
             </div>
@@ -177,6 +206,26 @@ function RoomGone({ code, known }: { code: string; known: boolean }) {
             Мої ігри
           </Button>
         </motion.div>
+      </div>
+    </div>
+  )
+}
+
+/** The room plays a game this build doesn't know (the server is newer than the cached app). */
+function UnsupportedGame({ id }: { id: string }) {
+  return (
+    <div className="felt grid min-h-dvh-safe place-items-center px-safe">
+      <div className="glass mx-5 max-w-md rounded-panel p-6 text-center">
+        <h1 className="font-display text-2xl font-black text-fg">Невідома гра</h1>
+        <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+          Ця кімната грає в «{id}», а твоя версія застосунку її ще не знає. Онови сторінку — і повертайся.
+        </p>
+        <Button type="button" variant="primary" size="lg" className="mt-5 w-full" onClick={() => location.reload()}>
+          Оновити
+        </Button>
+        <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => navigate('/', true)}>
+          На головну
+        </Button>
       </div>
     </div>
   )

@@ -1,9 +1,11 @@
 import type {
+  ActiveRoom,
   AuthResponse,
+  CatalogGame,
+  GameId,
   GameDetail,
   GamesPage,
   Meme,
-  ActiveRoom,
   MeResponse,
   RoomInfo,
   SessionResponse,
@@ -74,6 +76,9 @@ export function defaultMessage(status: number, path = '') {
   return `Помилка сервера (${status})`
 }
 
+/** Records from a pre-v3 server have no `game_id`: they are all Shanta. */
+const withGame = <T extends { game_id?: GameId }>(x: T): T & { game_id: GameId } => ({ ...x, game_id: x.game_id ?? 'shanta' })
+
 const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
 
@@ -81,14 +86,19 @@ export const rest = {
   register: (username: string, password: string) => post<AuthResponse>('/api/auth/register', { username, password }),
   login: (username: string, password: string) => post<AuthResponse>('/api/auth/login', { username, password }),
   logout: () => post<{ ok: boolean }>('/api/auth/logout'),
-  me: () => request<MeResponse>('/api/me'),
+  me: () => request<MeResponse>('/api/me').then((r) => ({ ...r, stats_by_game: r.stats_by_game ?? {} })),
   updateMe: (display_name: string) =>
     request<{ user: User }>('/api/me', { method: 'PATCH', body: JSON.stringify({ display_name }) }),
-  myGames: (limit = 20, offset = 0) => request<GamesPage>(`/api/me/games?limit=${limit}&offset=${offset}`),
-  game: (id: string) => request<GameDetail>(`/api/games/${encodeURIComponent(id)}`),
+  myGames: (limit = 20, offset = 0, gameId?: GameId) =>
+    request<GamesPage>(`/api/me/games?limit=${limit}&offset=${offset}${gameId ? `&game_id=${encodeURIComponent(gameId)}` : ''}`).then((p) => ({
+      ...p,
+      items: p.items.map(withGame),
+    })),
+  game: (id: string) => request<GameDetail>(`/api/games/${encodeURIComponent(id)}`).then(withGame),
+  catalog: () => request<CatalogGame[]>('/api/catalog'),
 
   memes: () => request<Meme[]>('/api/memes'),
-  myRooms: () => request<ActiveRoom[]>('/api/me/rooms'),
+  myRooms: () => request<ActiveRoom[]>('/api/me/rooms').then((rs) => rs.map(withGame)),
   async memeImage(url: string): Promise<Blob> {
     const token = authToken()
     let res: Response
@@ -102,7 +112,8 @@ export const rest = {
     return res.blob()
   },
 
-  createRoom: () => post<SessionResponse>('/api/rooms'),
+  createRoom: (gameId: GameId) => post<SessionResponse>('/api/rooms', { game_id: gameId }),
   joinRoom: (code: string) => post<SessionResponse>(`/api/rooms/${encodeURIComponent(code)}/join`),
-  getRoom: (code: string) => request<RoomInfo>(`/api/rooms/${encodeURIComponent(code)}`),
+  getRoom: (code: string) =>
+    request<RoomInfo>(`/api/rooms/${encodeURIComponent(code)}`).then((r) => ({ ...withGame(r), max_players: r.max_players ?? 6 })),
 }

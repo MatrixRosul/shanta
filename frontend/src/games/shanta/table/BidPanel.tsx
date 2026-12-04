@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import type { GameView } from '../../protocol'
-import { haptic } from '../../lib/format'
-import { useElementSize } from '../../lib/hooks'
+import type { GameView } from '../protocol'
+import { haptic } from '../../../lib/format'
+import { useElementSize } from '../../../lib/hooks'
 import { useEffect, useState } from 'react'
 
 interface Props {
